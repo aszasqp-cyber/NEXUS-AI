@@ -302,9 +302,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const target = totalVolume * 0.70;
 
-    while (accumulated < target &&
-      (left > 0 || right < binsCount - 1)) {
-
+    while (
+      accumulated < target &&
+      (left > 0 || right < binsCount - 1)
+    ) {
       const leftVolume = left > 0 ? bins[left - 1] : -1;
       const rightVolume =
         right < binsCount - 1 ? bins[right + 1] : -1;
@@ -502,4 +503,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   console.log("NEXUS AI Research Engine initialized.");
+
+  alert("NEXUS AI ENGINE IS RUNNING");
 });
