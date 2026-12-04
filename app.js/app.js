@@ -36,7 +36,6 @@ document.addEventListener("DOMContentLoaded", () => {
     kraken: { name: "KRAKEN" }
   };
 
-  // Each provider has its own independent asset cache.
   const productsCache = {
     coinbase: null,
     kraken: null
@@ -73,7 +72,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const fmt = value => {
     const number = Number(value);
-
     if (!Number.isFinite(number)) return "N/A";
 
     return number.toLocaleString("en-US", {
@@ -91,16 +89,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateProviderLabel() {
     const label = document.querySelector(".asset-provider");
-
-    if (label) {
-      label.textContent = providerName();
-    }
+    if (label) label.textContent = providerName();
   }
 
   function cleanField(value) {
-    if (typeof value !== "string") return "";
+    if (value === undefined || value === null) return "";
 
-    const cleaned = value.trim();
+    const cleaned = String(value).trim();
 
     if (
       !cleaned ||
@@ -113,8 +108,12 @@ document.addEventListener("DOMContentLoaded", () => {
     return cleaned;
   }
 
+  // Coinbase uses "id"; Kraken uses our normalized product_id.
   function getProductId(product) {
-    return cleanField(product?.product_id);
+    return (
+      cleanField(product?.product_id) ||
+      cleanField(product?.id)
+    );
   }
 
   function getSymbol(product) {
@@ -157,9 +156,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadCoinbaseProducts() {
     const response = await fetch(
       "https://api.exchange.coinbase.com/products",
-      {
-        headers: { Accept: "application/json" }
-      }
+      { headers: { Accept: "application/json" } }
     );
 
     if (!response.ok) {
@@ -175,16 +172,30 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     return data
-      .filter(product => {
-        const id = cleanField(product.product_id);
+      .map(product => {
+        const id = cleanField(product.id || product.product_id);
+        const base = cleanField(product.base_currency);
+        const quote = cleanField(product.quote_currency);
 
-        return (
-          id &&
-          product.quote_currency === "USD" &&
-          product.status !== "offline" &&
-          product.trading_disabled !== true
-        );
+        if (!id || !base || quote !== "USD") return null;
+
+        if (
+          product.status === "offline" ||
+          product.trading_disabled === true
+        ) {
+          return null;
+        }
+
+        return {
+          ...product,
+          product_id: id,
+          base_currency: base,
+          quote_currency: quote,
+          display_name:
+            cleanField(product.display_name) || id
+        };
       })
+      .filter(Boolean)
       .sort((a, b) =>
         getSymbol(a).localeCompare(getSymbol(b))
       );
@@ -193,9 +204,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadKrakenProducts() {
     const response = await fetch(
       "https://api.kraken.com/0/public/AssetPairs",
-      {
-        headers: { Accept: "application/json" }
-      }
+      { headers: { Accept: "application/json" } }
     );
 
     if (!response.ok) {
@@ -222,7 +231,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!wsname || !altname) return null;
 
         const parts = wsname.split("/");
-
         if (parts.length !== 2) return null;
 
         const base = normalizeKrakenSymbol(parts[0]);
@@ -271,17 +279,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const request = (async () => {
-      let result;
+      const result = provider === "coinbase"
+        ? await loadCoinbaseProducts()
+        : await loadKrakenProducts();
 
-      if (provider === "coinbase") {
-        result = await loadCoinbaseProducts();
-      } else if (provider === "kraken") {
-        result = await loadKrakenProducts();
-      }
-
-      // Save only in this provider's own cache.
       productsCache[provider] = result;
-
       return result;
     })();
 
@@ -290,7 +292,6 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       return await request;
     } finally {
-      // An older request must not clear a newer request.
       if (productsPromises[provider] === request) {
         productsPromises[provider] = null;
       }
@@ -309,7 +310,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const btc = list.find(product => {
       const id = getProductId(product);
-
       return id === "BTC-USD" || id === "BTC/USD";
     });
 
@@ -352,7 +352,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const nameText = getProductName(product);
 
       const button = document.createElement("button");
-
       button.type = "button";
       button.className = "suggestion-item";
       button.setAttribute("role", "option");
@@ -362,7 +361,6 @@ document.addEventListener("DOMContentLoaded", () => {
       symbol.textContent = symbolText;
 
       const detail = document.createElement("span");
-
       detail.textContent =
         nameText === symbolText
           ? productId
@@ -453,7 +451,6 @@ document.addEventListener("DOMContentLoaded", () => {
     event.stopPropagation();
 
     const productId = option.dataset.productId;
-
     const providerProducts = productsCache[currentProvider()] || [];
 
     const product = providerProducts.find(
@@ -472,9 +469,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ++searchSequence;
     closeSuggestions();
 
-    status(
-      `Selected ${productId}. Press START RESEARCH.`
-    );
+    status(`Selected ${productId}. Press START RESEARCH.`);
   });
 
   async function fetchCoinbaseCandles(product, timeframe, limit) {
@@ -587,31 +582,18 @@ document.addEventListener("DOMContentLoaded", () => {
       );
   }
 
-  async function fetchCandles(
-    product,
-    timeframe,
-    limit,
-    provider
-  ) {
-    let data;
+  async function fetchCandles(product, timeframe, limit, provider) {
+    const data = provider === "coinbase"
+      ? await fetchCoinbaseCandles(product, timeframe, limit)
+      : provider === "kraken"
+        ? await fetchKrakenCandles(product, timeframe, limit)
+        : null;
 
-    if (provider === "coinbase") {
-      data = await fetchCoinbaseCandles(
-        product,
-        timeframe,
-        limit
-      );
-    } else if (provider === "kraken") {
-      data = await fetchKrakenCandles(
-        product,
-        timeframe,
-        limit
-      );
-    } else {
+    if (!data) {
       throw new Error("Unsupported data provider.");
     }
 
-    if (!Array.isArray(data) || data.length < 20) {
+    if (data.length < 20) {
       throw new Error(
         "Not enough candle history for an educational assessment."
       );
@@ -659,13 +641,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
       averageGain =
         (averageGain * (period - 1) +
-          Math.max(difference, 0)) /
-        period;
+          Math.max(difference, 0)) / period;
 
       averageLoss =
         (averageLoss * (period - 1) +
-          Math.max(-difference, 0)) /
-        period;
+          Math.max(-difference, 0)) / period;
     }
 
     if (averageLoss === 0) return 100;
@@ -695,13 +675,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const recent = data.slice(-30);
 
-    const high = Math.max(
-      ...recent.map(candle => candle.high)
-    );
-
-    const low = Math.min(
-      ...recent.map(candle => candle.low)
-    );
+    const high = Math.max(...recent.map(c => c.high));
+    const low = Math.min(...recent.map(c => c.low));
 
     let up = 0;
     let down = 0;
@@ -710,7 +685,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const add = (name, observation, direction) => {
       evidence.push({ name, observation, direction });
-
       if (direction > 0) up++;
       else if (direction < 0) down++;
     };
@@ -718,9 +692,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e20 !== null && e50 !== null) {
       add(
         "EMA 20 / 50",
-        e20 > e50
-          ? "Bullish alignment"
-          : "Bearish alignment",
+        e20 > e50 ? "Bullish alignment" : "Bearish alignment",
         e20 > e50 ? 1 : -1
       );
     }
@@ -748,17 +720,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const volumeSample = data.slice(-21, -1);
 
     const avgVolume =
-      volumeSample.reduce(
-        (sum, candle) => sum + candle.volume,
-        0
-      ) / Math.max(volumeSample.length, 1);
+      volumeSample.reduce((sum, c) => sum + c.volume, 0) /
+      Math.max(volumeSample.length, 1);
 
     const volumeDirection =
-      last.volume > avgVolume * 1.15 &&
-      last.close > last.open
+      last.volume > avgVolume * 1.15 && last.close > last.open
         ? 1
-        : last.volume > avgVolume * 1.15 &&
-          last.close < last.open
+        : last.volume > avgVolume * 1.15 && last.close < last.open
           ? -1
           : 0;
 
@@ -774,13 +742,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const previous = data.slice(-21, -1);
 
-    const previousHigh = Math.max(
-      ...previous.map(candle => candle.high)
-    );
-
-    const previousLow = Math.min(
-      ...previous.map(candle => candle.low)
-    );
+    const previousHigh = Math.max(...previous.map(c => c.high));
+    const previousLow = Math.min(...previous.map(c => c.low));
 
     const structureDirection =
       last.close > previousHigh
@@ -800,7 +763,6 @@ document.addEventListener("DOMContentLoaded", () => {
     );
 
     const total = evidence.length;
-
     const score = total
       ? Math.round(Math.max(up, down) / total * 100)
       : 0;
@@ -819,11 +781,7 @@ document.addEventListener("DOMContentLoaded", () => {
         (candle.high + candle.low + candle.close) / 3;
 
       const key = typical.toPrecision(7);
-
-      buckets.set(
-        key,
-        (buckets.get(key) || 0) + candle.volume
-      );
+      buckets.set(key, (buckets.get(key) || 0) + candle.volume);
     });
 
     const rows = [...buckets.entries()];
@@ -880,30 +838,25 @@ document.addEventListener("DOMContentLoaded", () => {
     if (priceChart) priceChart.remove();
     if (volumeChart) volumeChart.remove();
 
-    priceChart = LightweightCharts.createChart(
-      priceContainer,
-      {
-        width: priceContainer.clientWidth,
-        height: priceContainer.clientHeight || 320,
-        layout: {
-          background: { color: "#0b1425" },
-          textColor: "#9fb2ce"
-        },
-        grid: {
-          vertLines: { color: "#1b2a40" },
-          horzLines: { color: "#1b2a40" }
-        },
-        rightPriceScale: {
-          borderColor: "#263750"
-        },
-        timeScale: {
-          borderColor: "#263750",
-          timeVisible: true,
-          secondsVisible: false
-        },
-        crosshair: { mode: 0 }
-      }
-    );
+    priceChart = LightweightCharts.createChart(priceContainer, {
+      width: priceContainer.clientWidth,
+      height: priceContainer.clientHeight || 320,
+      layout: {
+        background: { color: "#0b1425" },
+        textColor: "#9fb2ce"
+      },
+      grid: {
+        vertLines: { color: "#1b2a40" },
+        horzLines: { color: "#1b2a40" }
+      },
+      rightPriceScale: { borderColor: "#263750" },
+      timeScale: {
+        borderColor: "#263750",
+        timeVisible: true,
+        secondsVisible: false
+      },
+      crosshair: { mode: 0 }
+    });
 
     candleSeries = priceChart.addCandlestickSeries({
       upColor: "#36dfaa",
@@ -915,33 +868,28 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     candleSeries.setData(
-      data.map(candle => ({
-        time: candle.time,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close
+      data.map(c => ({
+        time: c.time,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close
       }))
     );
 
-    volumeChart = LightweightCharts.createChart(
-      volumeContainer,
-      {
-        width: volumeContainer.clientWidth,
-        height: volumeContainer.clientHeight || 135,
-        layout: {
-          background: { color: "#0b1425" },
-          textColor: "#9fb2ce"
-        },
-        grid: {
-          vertLines: { color: "#1b2a40" },
-          horzLines: { color: "#1b2a40" }
-        },
-        timeScale: {
-          borderColor: "#263750"
-        }
-      }
-    );
+    volumeChart = LightweightCharts.createChart(volumeContainer, {
+      width: volumeContainer.clientWidth,
+      height: volumeContainer.clientHeight || 135,
+      layout: {
+        background: { color: "#0b1425" },
+        textColor: "#9fb2ce"
+      },
+      grid: {
+        vertLines: { color: "#1b2a40" },
+        horzLines: { color: "#1b2a40" }
+      },
+      timeScale: { borderColor: "#263750" }
+    });
 
     volumeSeries = volumeChart.addHistogramSeries({
       priceFormat: { type: "volume" },
@@ -949,32 +897,25 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     volumeSeries.setData(
-      data.map(candle => ({
-        time: candle.time,
-        value: candle.volume,
-        color:
-          candle.close >= candle.open
-            ? "#36dfaa88"
-            : "#ff668a88"
+      data.map(c => ({
+        time: c.time,
+        value: c.volume,
+        color: c.close >= c.open ? "#36dfaa88" : "#ff668a88"
       }))
     );
 
     priceChart.timeScale().fitContent();
     volumeChart.timeScale().fitContent();
 
-    candles = data.map(candle => ({ ...candle }));
+    candles = data.map(c => ({ ...c }));
 
     const resize = () => {
       if (priceChart && priceContainer.clientWidth) {
-        priceChart.applyOptions({
-          width: priceContainer.clientWidth
-        });
+        priceChart.applyOptions({ width: priceContainer.clientWidth });
       }
 
       if (volumeChart && volumeContainer.clientWidth) {
-        volumeChart.applyOptions({
-          width: volumeContainer.clientWidth
-        });
+        volumeChart.applyOptions({ width: volumeContainer.clientWidth });
       }
     };
 
@@ -984,7 +925,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       window._nexusResizeObserver = new ResizeObserver(resize);
-
       window._nexusResizeObserver.observe(priceContainer);
       window._nexusResizeObserver.observe(volumeContainer);
     }
@@ -996,9 +936,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     setText(
       "rsiResult",
-      assessment.rsi === null
-        ? "N/A"
-        : assessment.rsi.toFixed(1)
+      assessment.rsi === null ? "N/A" : assessment.rsi.toFixed(1)
     );
 
     setText(
@@ -1016,9 +954,7 @@ document.addEventListener("DOMContentLoaded", () => {
       "macdResult",
       assessment.macd === null
         ? "N/A"
-        : assessment.macd > 0
-          ? "Positive"
-          : "Negative"
+        : assessment.macd > 0 ? "Positive" : "Negative"
     );
 
     setText(
@@ -1032,44 +968,26 @@ document.addEventListener("DOMContentLoaded", () => {
       "emaResult",
       assessment.e20 === null || assessment.e50 === null
         ? "N/A"
-        : assessment.e20 > assessment.e50
-          ? "Bullish"
-          : "Bearish"
+        : assessment.e20 > assessment.e50 ? "Bullish" : "Bearish"
     );
 
     setText("evidenceScore", String(assessment.score));
 
     const scoreBar = $("scoreBar");
-
-    if (scoreBar) {
-      scoreBar.style.width = `${assessment.score}%`;
-    }
+    if (scoreBar) scoreBar.style.width = `${assessment.score}%`;
 
     setText("biasResult", assessment.bias);
 
     setText(
       "evidenceExplanation",
       `${assessment.up} bullish, ${assessment.down} bearish and ${
-        assessment.evidence.length -
-        assessment.up -
-        assessment.down
+        assessment.evidence.length - assessment.up - assessment.down
       } neutral evidence observations. This alignment score is not a win rate or probability of profit.`
     );
 
-    setText(
-      "pocValue",
-      assessment.poc ? fmt(assessment.poc) : "N/A"
-    );
-
-    setText(
-      "vahValue",
-      assessment.vah ? fmt(assessment.vah) : "N/A"
-    );
-
-    setText(
-      "valValue",
-      assessment.val ? fmt(assessment.val) : "N/A"
-    );
+    setText("pocValue", assessment.poc ? fmt(assessment.poc) : "N/A");
+    setText("vahValue", assessment.vah ? fmt(assessment.vah) : "N/A");
+    setText("valValue", assessment.val ? fmt(assessment.val) : "N/A");
 
     const list = $("evidenceList");
 
@@ -1100,9 +1018,9 @@ TIMEFRAME: ${timeframe}
 HISTORICAL CANDLES: ${candles.length}
 
 MARKET EVIDENCE
-${assessment.evidence
-  .map(item => `- ${item.name}: ${item.observation}`)
-  .join("\n")}
+${assessment.evidence.map(item =>
+  `- ${item.name}: ${item.observation}`
+).join("\n")}
 
 EVIDENCE ALIGNMENT: ${assessment.score}/100
 BULLISH OBSERVATIONS: ${assessment.up}
@@ -1110,9 +1028,7 @@ BEARISH OBSERVATIONS: ${assessment.down}
 
 RECENT RANGE HIGH: ${fmt(assessment.high)}
 RECENT RANGE LOW: ${fmt(assessment.low)}
-APPROXIMATE POC: ${
-        assessment.poc ? fmt(assessment.poc) : "N/A"
-      }
+APPROXIMATE POC: ${assessment.poc ? fmt(assessment.poc) : "N/A"}
 
 LIMITATIONS
 This is a descriptive educational assessment based on public spot market data.
@@ -1140,9 +1056,7 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       return;
     }
 
-    const bucket =
-      Math.floor(time / granularity) * granularity;
-
+    const bucket = Math.floor(time / granularity) * granularity;
     const last = candles[candles.length - 1];
 
     if (bucket < last.time) return;
@@ -1189,10 +1103,9 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       volumeSeries.update({
         time: last.time,
         value: last.volume,
-        color:
-          last.close >= last.open
-            ? "#36dfaa88"
-            : "#ff668a88"
+        color: last.close >= last.open
+          ? "#36dfaa88"
+          : "#ff668a88"
       });
     }
 
@@ -1206,7 +1119,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     }
 
     lastPrice = price;
-
     setText("systemStatus", "LIVE DATA STREAM");
 
     const product = currentProductObject();
@@ -1222,7 +1134,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
   function connectCoinbase(product, granularity) {
     const productId = getProductId(product);
-
     const socket = new WebSocket(
       "wss://ws-feed.exchange.coinbase.com"
     );
@@ -1246,7 +1157,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       if (liveSocket !== socket) return;
 
       let message;
-
       try {
         message = JSON.parse(event.data);
       } catch (_) {
@@ -1264,7 +1174,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       const time = Math.floor(
         new Date(message.time).getTime() / 1000
       );
-
       const volume = Number(message.last_size) || 0;
 
       updateLiveCandle(price, volume, time, granularity);
@@ -1276,7 +1185,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       status(
         "Coinbase live feed error. Historical data remains available."
       );
-
       setText("systemStatus", "LIVE FEED ERROR");
     };
 
@@ -1290,7 +1198,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
   function connectKraken(product, granularity) {
     const socket = new WebSocket("wss://ws.kraken.com/");
-
     liveSocket = socket;
 
     socket.onopen = () => {
@@ -1302,10 +1209,7 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
         subscription: { name: "trade" }
       }));
 
-      status(
-        `Live Kraken feed connecting for ${product.wsname}...`
-      );
-
+      status(`Live Kraken feed connecting for ${product.wsname}...`);
       setText("systemStatus", "CONNECTING KRAKEN");
     };
 
@@ -1313,16 +1217,14 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       if (liveSocket !== socket) return;
 
       let message;
-
       try {
         message = JSON.parse(event.data);
       } catch (_) {
         return;
       }
 
-      if (!Array.isArray(message)) return;
-
       if (
+        !Array.isArray(message) ||
         message[2] !== "trade" ||
         !Array.isArray(message[1])
       ) {
@@ -1330,11 +1232,12 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       }
 
       message[1].forEach(trade => {
-        const price = Number(trade[0]);
-        const volume = Number(trade[1]);
-        const time = Math.floor(Number(trade[2]));
-
-        updateLiveCandle(price, volume, time, granularity);
+        updateLiveCandle(
+          Number(trade[0]),
+          Number(trade[1]),
+          Math.floor(Number(trade[2])),
+          granularity
+        );
       });
     };
 
@@ -1344,7 +1247,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       status(
         "Kraken live feed error. Historical data remains available."
       );
-
       setText("systemStatus", "LIVE FEED ERROR");
     };
 
@@ -1390,7 +1292,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
           ? "Stocks provider is not connected. No substitute data will be shown."
           : "Crypto Futures provider is not connected. Spot data will not be substituted."
       );
-
       return;
     }
 
@@ -1427,7 +1328,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     stopLive();
 
     status(`Retrieving ${productId} historical candles...`);
-
     dashboard.hidden = false;
 
     try {
@@ -1480,7 +1380,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
       status(`Research unavailable: ${error.message}`);
       setText("systemStatus", "DATA SOURCE UNAVAILABLE");
-
       console.error(error);
     } finally {
       if (thisResearch === researchSequence) {
@@ -1537,7 +1436,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       }
 
       selectDefaultAsset(list, provider, sequence);
-
       setText("systemStatus", "SYSTEM READY");
     } catch (error) {
       if (
@@ -1645,7 +1543,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       }
 
       status(`Asset list unavailable: ${error.message}`);
-
       setText("systemStatus", "DATA SOURCE UNAVAILABLE");
     });
 
