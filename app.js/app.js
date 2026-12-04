@@ -13,496 +13,300 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let priceChart = null;
   let volumeChart = null;
-  let candleSeries = null;
-  let volumeSeries = null;
 
-  const API = "https://api.binance.com/api/v3/klines";
+  const products = {
+    BTC: "BTC-USD",
+    ETH: "ETH-USD",
+    SOL: "SOL-USD",
+    XRP: "XRP-USD",
+    ADA: "ADA-USD",
+    DOGE: "DOGE-USD",
+    LTC: "LTC-USD",
+    AVAX: "AVAX-USD",
+    LINK: "LINK-USD",
+    DOT: "DOT-USD"
+  };
 
-  function setStatus(message) {
-    status.textContent = message;
+  const intervals = {
+    "15m": 900,
+    "1h": 3600,
+    "4h": 21600
+  };
+
+  function setText(id, value) {
+    const element = $(id);
+    if (element) element.textContent = value;
   }
 
-  function formatPrice(value) {
-    if (!Number.isFinite(value)) return "--";
+  function getProduct(symbol) {
+    const clean = symbol.trim().toUpperCase().replace(/USDT$/, "").replace(/USD$/, "");
+    return products[clean] || `${clean}-USD`;
+  }
 
-    return value.toLocaleString("en-US", {
-      maximumFractionDigits: value < 1 ? 8 : 4
+  async function fetchCandles(product, interval, limit) {
+    const granularity = intervals[interval];
+
+    const url = new URL(
+      `https://api.exchange.coinbase.com/products/${product}/candles`
+    );
+
+    url.searchParams.set("granularity", granularity);
+
+    const response = await fetch(url.toString(), {
+      headers: { Accept: "application/json" }
     });
-  }
-
-  function validateSymbol(symbol) {
-    return /^[A-Z0-9]{5,20}$/.test(symbol);
-  }
-
-  async function fetchCandles(symbol, interval, limit) {
-    const url = new URL(API);
-
-    url.searchParams.set("symbol", symbol);
-    url.searchParams.set("interval", interval);
-    url.searchParams.set("limit", limit);
-
-    const response = await fetch(url.toString());
 
     if (!response.ok) {
-      throw new Error(
-        `Market data request failed (${response.status}).`
-      );
+      throw new Error(`Coinbase error: ${response.status}`);
     }
 
-    const rows = await response.json();
+    const data = await response.json();
 
-    if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error("No candle data was returned.");
+    if (!Array.isArray(data) || data.length === 0) {
+      throw new Error("No candle data returned for this asset.");
     }
 
-    return rows.map(row => ({
-      time: Math.floor(row[0] / 1000),
-      open: Number(row[1]),
-      high: Number(row[2]),
-      low: Number(row[3]),
-      close: Number(row[4]),
-      volume: Number(row[5])
+    return data.slice(0, limit).reverse().map((candle) => ({
+      time: candle[0],
+      low: candle[1],
+      high: candle[2],
+      open: candle[3],
+      close: candle[4],
+      volume: candle[5]
     }));
   }
 
-  function initializeCharts() {
-    if (!window.LightweightCharts) {
-      throw new Error("Chart library could not be loaded.");
-    }
-
-    const chartOptions = {
-      layout: {
-        background: { color: "#111a2b" },
-        textColor: "#8c9bb5"
-      },
-      grid: {
-        vertLines: { color: "#1b2940" },
-        horzLines: { color: "#1b2940" }
-      },
-      rightPriceScale: {
-        borderColor: "#263650"
-      },
-      timeScale: {
-        borderColor: "#263650",
-        timeVisible: true
-      },
-      width: $("priceChart").clientWidth
-    };
-
-    if (!priceChart) {
-      priceChart = LightweightCharts.createChart(
-        $("priceChart"),
-        {
-          ...chartOptions,
-          height: 380
-        }
-      );
-
-      candleSeries = priceChart.addCandlestickSeries({
-        upColor: "#45d6a0",
-        downColor: "#ff7185",
-        borderUpColor: "#45d6a0",
-        borderDownColor: "#ff7185",
-        wickUpColor: "#45d6a0",
-        wickDownColor: "#ff7185"
-      });
-    }
-
-    if (!volumeChart) {
-      volumeChart = LightweightCharts.createChart(
-        $("volumeChart"),
-        {
-          ...chartOptions,
-          height: 180
-        }
-      );
-
-      volumeSeries = volumeChart.addHistogramSeries({
-        priceFormat: { type: "volume" },
-        priceScaleId: "",
-        color: "#638cff"
-      });
-
-      volumeChart.priceScale("").applyOptions({
-        scaleMargins: {
-          top: 0.1,
-          bottom: 0
-        }
-      });
-    }
-  }
-
-  function updateCharts(candles) {
-    initializeCharts();
-
-    candleSeries.setData(
-      candles.map(c => ({
-        time: c.time,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close
-      }))
-    );
-
-    volumeSeries.setData(
-      candles.map(c => ({
-        time: c.time,
-        value: c.volume,
-        color: c.close >= c.open
-          ? "rgba(69,214,160,0.55)"
-          : "rgba(255,113,133,0.55)"
-      }))
-    );
-
-    priceChart.timeScale().fitContent();
-    volumeChart.timeScale().fitContent();
-  }
-
-  function findSwings(candles) {
+  function calculateStructure(candles) {
     const highs = [];
     const lows = [];
 
     for (let i = 2; i < candles.length - 2; i++) {
       const current = candles[i];
 
-      const isHigh =
+      if (
         current.high > candles[i - 1].high &&
         current.high > candles[i - 2].high &&
         current.high > candles[i + 1].high &&
-        current.high > candles[i + 2].high;
+        current.high > candles[i + 2].high
+      ) highs.push({ index: i, price: current.high });
 
-      const isLow =
+      if (
         current.low < candles[i - 1].low &&
         current.low < candles[i - 2].low &&
         current.low < candles[i + 1].low &&
-        current.low < candles[i + 2].low;
-
-      if (isHigh) {
-        highs.push({
-          price: current.high,
-          time: current.time
-        });
-      }
-
-      if (isLow) {
-        lows.push({
-          price: current.low,
-          time: current.time
-        });
-      }
+        current.low < candles[i + 2].low
+      ) lows.push({ index: i, price: current.low });
     }
-
-    return { highs, lows };
-  }
-
-  function analyzeStructure(candles) {
-    const swings = findSwings(candles);
-
-    const highs = swings.highs;
-    const lows = swings.lows;
 
     const last = candles[candles.length - 1];
+    const previous = candles[candles.length - 2];
 
-    if (highs.length < 2 || lows.length < 2) {
-      return {
-        trend: "Insufficient swing data",
-        swings: "Not enough confirmed pivots",
-        bos: "Not established",
-        choch: "Not established",
-        explanation:
-          "More historical candles are needed to study market structure."
-      };
+    const lastHigh = highs[highs.length - 1];
+    const previousHigh = highs[highs.length - 2];
+    const lastLow = lows[lows.length - 1];
+    const previousLow = lows[lows.length - 2];
+
+    let trend = "Insufficient structure";
+    let swing = "Not enough swing data";
+    let bos = "Not detected";
+    let choch = "Not detected";
+
+    if (lastHigh && previousHigh && lastLow && previousLow) {
+      const bullish = lastHigh.price > previousHigh.price &&
+                      lastLow.price > previousLow.price;
+      const bearish = lastHigh.price < previousHigh.price &&
+                      lastLow.price < previousLow.price;
+
+      if (bullish) {
+        trend = "Bullish structure";
+        swing = "HH / HL";
+      } else if (bearish) {
+        trend = "Bearish structure";
+        swing = "LH / LL";
+      } else {
+        trend = "Mixed / Range structure";
+        swing = "Mixed swings";
+      }
+
+      if (last.close > previousHigh.price) bos = "Possible bullish BOS";
+      if (last.close < previousLow.price) bos = "Possible bearish BOS";
+
+      if (previous.close < previousLow.price && last.close > previousLow.price) {
+        choch = "Possible bullish CHOCH";
+      } else if (previous.close > previousHigh.price && last.close < previousHigh.price) {
+        choch = "Possible bearish CHOCH";
+      }
     }
 
-    const previousHigh = highs[highs.length - 2].price;
-    const latestHigh = highs[highs.length - 1].price;
-
-    const previousLow = lows[lows.length - 2].price;
-    const latestLow = lows[lows.length - 1].price;
-
-    const higherHigh = latestHigh > previousHigh;
-    const higherLow = latestLow > previousLow;
-
-    const lowerHigh = latestHigh < previousHigh;
-    const lowerLow = latestLow < previousLow;
-
-    let trend = "Mixed Structure";
-
-    if (higherHigh && higherLow) {
-      trend = "Higher Highs / Higher Lows";
-    } else if (lowerHigh && lowerLow) {
-      trend = "Lower Highs / Lower Lows";
-    }
-
-    let bos = "No confirmed break";
-
-    if (last.close > latestHigh) {
-      bos = "Close above latest swing high";
-    } else if (last.close < latestLow) {
-      bos = "Close below latest swing low";
-    }
-
-    let choch = "No opposing break observed";
-
-    if (higherHigh && higherLow && last.close < latestLow) {
-      choch = "Potential bearish structural change";
-    } else if (lowerHigh && lowerLow && last.close > latestHigh) {
-      choch = "Potential bullish structural change";
-    }
-
-    return {
-      trend,
-      swings: `HH: ${higherHigh ? "Yes" : "No"} | HL: ${higherLow ? "Yes" : "No"} | LH: ${lowerHigh ? "Yes" : "No"} | LL: ${lowerLow ? "Yes" : "No"}`,
-      bos,
-      choch,
-      explanation:
-        "Swing points are identified using a two-candle confirmation on each side. The latest candle close is compared with confirmed swing levels."
-    };
+    return { trend, swing, bos, choch };
   }
 
-  function calculateVolumeProfile(candles) {
-    const binsCount = 48;
-
-    const lowest = Math.min(...candles.map(c => c.low));
-    const highest = Math.max(...candles.map(c => c.high));
-
-    if (highest <= lowest) {
-      return null;
-    }
-
-    const step = (highest - lowest) / binsCount;
-    const bins = Array(binsCount).fill(0);
+  function calculateProfile(candles) {
+    const buckets = new Map();
+    let totalVolume = 0;
 
     for (const candle of candles) {
-      const first = Math.max(
-        0,
-        Math.floor((candle.low - lowest) / step)
-      );
+      const typicalPrice = (candle.high + candle.low + candle.close) / 3;
+      const key = typicalPrice.toFixed(2);
 
-      const last = Math.min(
-        binsCount - 1,
-        Math.floor((candle.high - lowest) / step)
-      );
-
-      const count = last - first + 1;
-      const allocation = candle.volume / count;
-
-      for (let i = first; i <= last; i++) {
-        bins[i] += allocation;
-      }
+      buckets.set(key, (buckets.get(key) || 0) + candle.volume);
+      totalVolume += candle.volume;
     }
 
-    const totalVolume = bins.reduce((sum, v) => sum + v, 0);
-    const pocIndex = bins.indexOf(Math.max(...bins));
+    const rows = [...buckets.entries()].sort(
+      (a, b) => Number(a[0]) - Number(b[0])
+    );
 
-    let left = pocIndex;
-    let right = pocIndex;
-    let accumulated = bins[pocIndex];
+    if (!rows.length) return { poc: "N/A", vah: "N/A", val: "N/A" };
 
-    const target = totalVolume * 0.70;
+    const poc = rows.reduce((best, row) =>
+      row[1] > best[1] ? row : best
+    );
 
-    while (
-      accumulated < target &&
-      (left > 0 || right < binsCount - 1)
-    ) {
-      const leftVolume = left > 0 ? bins[left - 1] : -1;
-      const rightVolume =
-        right < binsCount - 1 ? bins[right + 1] : -1;
+    let accumulated = 0;
+    let lower = Number(rows[0][0]);
+    let upper = Number(rows[rows.length - 1][0]);
 
-      if (rightVolume > leftVolume) {
-        right++;
-        accumulated += bins[right];
-      } else if (left > 0) {
-        left--;
-        accumulated += bins[left];
-      } else {
-        break;
-      }
+    for (const row of [...rows].sort((a, b) => b[1] - a[1])) {
+      accumulated += row[1];
+      if (accumulated >= totalVolume * 0.7) break;
+    }
+
+    const selected = [...rows]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, Math.max(1, Math.ceil(rows.length * 0.3)));
+
+    if (selected.length) {
+      lower = Math.min(...selected.map((r) => Number(r[0])));
+      upper = Math.max(...selected.map((r) => Number(r[0])));
     }
 
     return {
-      poc: lowest + (pocIndex + 0.5) * step,
-      vah: lowest + (right + 1) * step,
-      val: lowest + left * step
+      poc: Number(poc[0]).toFixed(2),
+      vah: upper.toFixed(2),
+      val: lower.toFixed(2)
     };
   }
 
-  function createTimeframeCard(interval, analysis, close) {
-    const card = document.createElement("div");
-    card.className = "timeframe-item";
-
-    const heading = document.createElement("span");
-    heading.textContent = interval.toUpperCase();
-
-    const trend = document.createElement("strong");
-    trend.textContent = analysis.trend;
-
-    const price = document.createElement("p");
-    price.textContent = `Latest close: ${formatPrice(close)}`;
-
-    card.append(heading, trend, price);
-
-    return card;
-  }
-
-  function displayReport(symbol, interval, candles, structure, profile) {
-    const report = $("researchReport");
-    report.replaceChildren();
-
-    const items = [
-      ["Asset", symbol],
-      ["Primary timeframe", interval],
-      ["Candles examined", String(candles.length)],
-      ["Latest close", formatPrice(candles[candles.length - 1].close)],
-      ["Structural observation", structure.trend],
-      ["BOS observation", structure.bos],
-      ["CHOCH observation", structure.choch],
-      ["Method", structure.explanation],
-      [
-        "Volume profile",
-        profile
-          ? "Estimated from candle ranges and volume."
-          : "Could not be calculated."
-      ],
-      [
-        "Limitations",
-        "Historical observations only. Pivot confirmation is delayed. No predictive certainty."
-      ]
-    ];
-
-    for (const [label, value] of items) {
-      const p = document.createElement("p");
-      const strong = document.createElement("strong");
-
-      strong.textContent = `${label}: `;
-      p.append(strong, document.createTextNode(value));
-      report.appendChild(p);
+  function renderCharts(candles) {
+    if (typeof LightweightCharts === "undefined") {
+      throw new Error("Chart library did not load.");
     }
+
+    const priceContainer = $("priceChart");
+    const volumeContainer = $("volumeChart");
+
+    if (!priceContainer || !volumeContainer) return;
+
+    if (priceChart) priceChart.remove();
+    if (volumeChart) volumeChart.remove();
+
+    priceChart = LightweightCharts.createChart(priceContainer, {
+      width: priceContainer.clientWidth,
+      height: 320,
+      layout: {
+        background: { color: "#10141d" },
+        textColor: "#d1d5db"
+      },
+      grid: {
+        vertLines: { color: "#202938" },
+        horzLines: { color: "#202938" }
+      },
+      timeScale: { timeVisible: true, secondsVisible: false }
+    });
+
+    const series = priceChart.addCandlestickSeries();
+    series.setData(candles.map(c => ({
+      time: c.time,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close
+    })));
+
+    volumeChart = LightweightCharts.createChart(volumeContainer, {
+      width: volumeContainer.clientWidth,
+      height: 150,
+      layout: {
+        background: { color: "#10141d" },
+        textColor: "#d1d5db"
+      },
+      grid: {
+        vertLines: { color: "#202938" },
+        horzLines: { color: "#202938" }
+      },
+      timeScale: { timeVisible: true, secondsVisible: false }
+    });
+
+    const volumeSeries = volumeChart.addHistogramSeries({
+      priceFormat: { type: "volume" },
+      priceScaleId: ""
+    });
+
+    volumeSeries.setData(candles.map(c => ({
+      time: c.time,
+      value: c.volume,
+      color: c.close >= c.open ? "#16a34a" : "#dc2626"
+    })));
+
+    priceChart.timeScale().fitContent();
+    volumeChart.timeScale().fitContent();
   }
 
   async function runResearch() {
-    const symbol = assetInput.value.trim().toUpperCase();
-    const interval = timeframeSelect.value;
-    const limit = Number(limitSelect.value);
-
-    if (!validateSymbol(symbol)) {
-      setStatus("Enter a valid symbol, for example BTCUSDT.");
-      return;
-    }
+    const symbol = assetInput?.value || "BTCUSDT";
+    const interval = timeframeSelect?.value || "15m";
+    const limit = Math.min(
+      300,
+      Math.max(20, Number(limitSelect?.value || 100))
+    );
 
     button.disabled = true;
-    dashboard.hidden = true;
-    setStatus("Connecting to public market data...");
+    if (status) status.textContent = "Retrieving public Coinbase market data...";
+    if (dashboard) dashboard.style.display = "block";
 
     try {
-      const candles = await fetchCandles(symbol, interval, limit);
+      const product = getProduct(symbol);
+      const candles = await fetchCandles(product, interval, limit);
 
-      const structure = analyzeStructure(candles);
-      const profile = calculateVolumeProfile(candles);
+      const structure = calculateStructure(candles);
+      const profile = calculateProfile(candles);
+      const latest = candles[candles.length - 1];
 
-      updateCharts(candles);
+      setText("marketSymbol", product);
+      setText("marketPrice", latest.close.toFixed(4));
+      setText("chartTimeframe", interval);
 
-      $("marketSymbol").textContent = symbol;
-      $("marketPrice").textContent =
-        formatPrice(candles[candles.length - 1].close);
+      setText("trendResult", structure.trend);
+      setText("swingResult", structure.swing);
+      setText("bosResult", structure.bos);
+      setText("chochResult", structure.choch);
 
-      $("chartTimeframe").textContent = interval.toUpperCase();
+      setText("pocValue", profile.poc);
+      setText("vahValue", profile.vah);
+      setText("valValue", profile.val);
 
-      $("trendResult").textContent = structure.trend;
-      $("swingResult").textContent = structure.swings;
-      $("bosResult").textContent = structure.bos;
-      $("chochResult").textContent = structure.choch;
+      renderCharts(candles);
 
-      $("pocValue").textContent =
-        profile ? formatPrice(profile.poc) : "--";
-
-      $("vahValue").textContent =
-        profile ? formatPrice(profile.vah) : "--";
-
-      $("valValue").textContent =
-        profile ? formatPrice(profile.val) : "--";
-
-      const timeframeContainer = $("timeframeResults");
-      timeframeContainer.replaceChildren();
-
-      const intervals = ["15m", "1h", "4h"];
-
-      setStatus("Comparing research timeframes...");
-
-      const results = await Promise.all(
-        intervals.map(async tf => {
-          if (tf === interval) {
-            return {
-              interval: tf,
-              candles
-            };
-          }
-
-          return {
-            interval: tf,
-            candles: await fetchCandles(symbol, tf, 200)
-          };
-        })
+      setText(
+        "researchReport",
+        `Asset: ${product}\nTimeframe: ${interval}\nCandles analyzed: ${candles.length}\nLatest close: ${latest.close}\n\nStructure: ${structure.trend}\nSwing classification: ${structure.swing}\nBOS observation: ${structure.bos}\nCHOCH observation: ${structure.choch}\n\nApproximate volume profile:\nPOC: ${profile.poc}\nVAH: ${profile.vah}\nVAL: ${profile.val}\n\nEducational research only. These observations do not predict future prices.`
       );
 
-      for (const result of results) {
-        const analysis = analyzeStructure(result.candles);
-
-        timeframeContainer.appendChild(
-          createTimeframeCard(
-            result.interval,
-            analysis,
-            result.candles[result.candles.length - 1].close
-          )
-        );
-      }
-
-      displayReport(
-        symbol,
-        interval,
-        candles,
-        structure,
-        profile
-      );
-
-      dashboard.hidden = false;
-      $("systemStatus").textContent = "MARKET DATA RECEIVED";
-
-      setStatus(
-        `Research completed. Retrieved ${candles.length} candles for ${symbol}.`
-      );
-
-      dashboard.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-      });
-
+      if (status) status.textContent = "Research completed successfully.";
+      setText("systemStatus", "SYSTEM ONLINE");
     } catch (error) {
-      console.error("NEXUS AI research error:", error);
-
-      setStatus(
-        `Research unavailable: ${error.message} Check the symbol or try again later.`
-      );
+      if (status) {
+        status.textContent = `Research unavailable: ${error.message}`;
+      }
+      setText("systemStatus", "DATA SOURCE UNAVAILABLE");
+      console.error(error);
     } finally {
       button.disabled = false;
     }
   }
 
-  button.addEventListener("click", runResearch);
-
-  window.addEventListener("resize", () => {
-    if (priceChart && volumeChart) {
-      const width = $("priceChart").clientWidth;
-
-      priceChart.applyOptions({ width });
-      volumeChart.applyOptions({
-        width: $("volumeChart").clientWidth
-      });
-    }
-  });
+  if (button) button.addEventListener("click", runResearch);
 
   console.log("NEXUS AI Research Engine initialized.");
-
-  alert("NEXUS AI ENGINE IS RUNNING");
 });
