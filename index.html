@@ -9,7 +9,6 @@
   <title>NEXUS AI | Market Intelligence</title>
 
   <link rel="stylesheet" href="style.css">
-
   <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 
@@ -24,7 +23,7 @@
           <p>MARKET INTELLIGENCE</p>
         </div>
       </div>
-      <span class="version">RESEARCH PLATFORM / 2.0</span>
+      <span class="version">RESEARCH PLATFORM / 3.0</span>
     </header>
 
     <main>
@@ -32,7 +31,7 @@
       <section class="welcome">
         <p class="eyebrow">INTELLIGENCE SYSTEM / 01</p>
         <h2>See Beyond The Market.</h2>
-        <p>Explore market structure, liquidity and volume behavior through multi-timeframe research.</p>
+        <p>Explore market structure, liquidity, indicators and volume behavior through multi-timeframe research.</p>
       </section>
 
       <section class="status-panel">
@@ -49,7 +48,7 @@
           <div>
             <p class="eyebrow">MODULE / 01</p>
             <h2>Market Intelligence</h2>
-            <p class="muted">Search an asset and explore public market data.</p>
+            <p class="muted">Search market assets and explore available public data.</p>
           </div>
           <span class="module-tag">RESEARCH ENGINE</span>
         </div>
@@ -60,10 +59,18 @@
           <div class="form-grid">
 
             <label>
+              Asset Class
+              <select id="assetClass">
+                <option value="crypto" selected>Cryptocurrency</option>
+                <option value="stocks">Stocks</option>
+              </select>
+            </label>
+
+            <label>
               Market Type
               <select id="marketType">
-                <option value="spot">Spot Market</option>
-                <option value="futures">Futures Market (Simulation)</option>
+                <option value="spot" selected>Spot Market</option>
+                <option value="futures">Futures Market</option>
               </select>
             </label>
 
@@ -72,7 +79,7 @@
               <input
                 id="assetSymbol"
                 type="text"
-                placeholder="Type a coin symbol..."
+                placeholder="Search by name or symbol..."
                 value="BTC"
                 autocomplete="off"
               >
@@ -80,7 +87,7 @@
             </label>
 
             <label>
-              Exchange
+              Exchange / Data Provider
               <select id="exchange">
                 <option value="coinbase">Coinbase</option>
               </select>
@@ -107,8 +114,8 @@
           </div>
 
           <p class="muted">
-            Futures mode is for educational simulation only.
-            Futures market data is not connected yet.
+            Asset availability depends on the selected market and connected data provider.
+            Unsupported markets will be identified instead of being shown with incorrect data.
           </p>
 
           <button id="startResearch" class="primary-btn">
@@ -125,7 +132,7 @@
           <div class="market-header">
             <div>
               <p class="eyebrow">SELECTED ASSET</p>
-              <h2 id="marketSymbol">BTCUSDT</h2>
+              <h2 id="marketSymbol">BTC</h2>
             </div>
 
             <div class="price-box">
@@ -206,8 +213,7 @@
             </div>
 
             <p class="muted">
-              Calculated from the available candle data using an estimated
-              volume-at-price distribution.
+              Estimated volume-at-price distribution based on available candle data.
             </p>
           </div>
 
@@ -232,8 +238,8 @@
           <p>
             NEXUS AI is an educational market research platform.
             Its observations are based on available public market data.
-            They are not financial advice or guaranteed predictions.
-            Futures mode is simulation only and does not place real orders.
+            Evidence scores are not probabilities of profit or trading instructions.
+            Futures research is informational only and does not place real orders.
           </p>
         </div>
 
