@@ -1,741 +1,408 @@
-
 "use strict";
 
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (id) => document.getElementById(id);
-
   const assetInput = $("assetSymbol");
   const assetClass = $("assetClass");
   const marketType = $("marketType");
   const timeframeSelect = $("timeframe");
   const limitSelect = $("candleLimit");
-  const button = $("startResearch");
-  const status = $("researchStatus");
+  const startButton = $("startResearch");
+  const statusEl = $("researchStatus");
   const dashboard = $("marketDashboard");
   const suggestions = $("assetSuggestions");
 
-  let availableProducts = [];
+  const intervals = { "15m": 900, "1h": 3600, "4h": 21600 };
+  let products = [];
   let productsPromise = null;
-  let selectedProduct = "BTC-USD";
+  let selectedProduct = "";
+  let searchSequence = 0;
+  let priceChart = null, volumeChart = null, candleSeries = null, volumeSeries = null;
+  let liveSocket = null, candles = [], activeInterval = 900;
+  let lastPrice = null;
 
-  let priceChart = null;
-  let volumeChart = null;
-  let priceSeries = null;
-  let volumeSeries = null;
-  let liveSocket = null;
-  let activeCandles = [];
-  let activeGranularity = 900;
-  let searchRequest = 0;
-
-  const intervals = {
-    "15m": 900,
-    "1h": 3600,
-    "4h": 21600
-  };
-
-  function setText(id, value) {
-    const element = $(id);
-    if (element) element.textContent = value;
-  }
-
-  function setStatus(message) {
-    if (status) status.textContent = message;
-  }
-
-  function hideSuggestions() {
-    if (suggestions) suggestions.innerHTML = "";
-  }
-
-  function stopLiveConnection() {
+  const status = (message) => { statusEl.textContent = message; };
+  const setText = (id, value) => { const el = $(id); if (el) el.textContent = value; };
+  const fmt = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 8 });
+  const stopLive = () => {
     if (liveSocket) {
-      liveSocket.onclose = null;
-      liveSocket.close();
+      try { liveSocket.onclose = null; liveSocket.close(); } catch (_) {}
       liveSocket = null;
     }
-  }
-
-  function formatPrice(value) {
-    if (!Number.isFinite(value)) return "N/A";
-
-    return value.toLocaleString("en-US", {
-      maximumFractionDigits: 8
-    });
-  }
+  };
+  const closeSuggestions = () => {
+    suggestions.classList.remove("open");
+    suggestions.replaceChildren();
+  };
 
   async function loadProducts() {
-    if (availableProducts.length) return availableProducts;
-
+    if (products.length) return products;
     if (productsPromise) return productsPromise;
-
     productsPromise = (async () => {
-      const response = await fetch(
-        "https://api.exchange.coinbase.com/products",
-        {
-          headers: { Accept: "application/json" }
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(
-          `Coinbase asset list error: ${response.status}`
-        );
-      }
-
+      const response = await fetch("https://api.exchange.coinbase.com/products", {
+        headers: { "Accept": "application/json" }
+      });
+      if (!response.ok) throw new Error(`Coinbase product list returned ${response.status}`);
       const data = await response.json();
-
-      if (!Array.isArray(data)) {
-        throw new Error("Invalid asset list received.");
-      }
-
-      availableProducts = data.filter((product) =>
-        product.quote_currency === "USD" &&
-        product.status === "online" &&
-        product.trading_disabled !== true
-      );
-
-      availableProducts.sort((a, b) =>
-        a.base_currency.localeCompare(b.base_currency)
-      );
-
-      return availableProducts;
+      if (!Array.isArray(data)) throw new Error("Invalid product list.");
+      products = data.filter(p =>
+        p.quote_currency === "USD" &&
+        p.status === "online" &&
+        p.trading_disabled !== true
+      ).sort((a,b) => (a.base_currency || "").localeCompare(b.base_currency || ""));
+      return products;
     })();
-
-    try {
-      return await productsPromise;
-    } finally {
-      productsPromise = null;
-    }
+    try { return await productsPromise; }
+    finally { productsPromise = null; }
   }
 
-  function showSuggestions(items, message = "") {
-    if (!suggestions) return;
-
-    suggestions.innerHTML = "";
-
+  function renderSuggestions(items, emptyMessage) {
+    suggestions.replaceChildren();
+    suggestions.classList.add("open");
     if (!items.length) {
       const empty = document.createElement("div");
       empty.className = "suggestion-item";
-      empty.textContent = message || "No matching assets found.";
+      empty.textContent = emptyMessage || "No matching Coinbase USD spot assets.";
       suggestions.appendChild(empty);
       return;
     }
-
-    items.slice(0, 15).forEach((product) => {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "suggestion-item";
-
-      const name = document.createElement("strong");
-      name.textContent = product.base_currency;
-
+    items.slice(0, 18).forEach(product => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "suggestion-item";
+      button.setAttribute("role", "option");
+      button.dataset.productId = product.product_id;
+      const symbol = document.createElement("strong");
+      symbol.textContent = product.base_currency || product.product_id;
       const detail = document.createElement("span");
-      detail.textContent =
-        `${product.display_name || product.base_currency} · ${product.product_id}`;
-
-      item.appendChild(name);
-      item.appendChild(detail);
-
-      item.addEventListener("click", () => {
-        selectedProduct = product.product_id;
-        assetInput.value = product.base_currency;
-        hideSuggestions();
-
-        setStatus(
-          `Selected ${product.product_id}. Press START RESEARCH.`
-        );
-      });
-
-      suggestions.appendChild(item);
+      detail.textContent = `${product.display_name || product.base_currency} · ${product.product_id}`;
+      button.append(symbol, detail);
+      suggestions.appendChild(button);
     });
   }
 
   async function searchAssets() {
-    const requestId = ++searchRequest;
-    const query = assetInput.value.trim().toLowerCase();
-
-    if (assetClass.value !== "crypto" ||
-        marketType.value !== "spot") {
-      hideSuggestions();
-      return;
-    }
-
-    if (!query) {
-      hideSuggestions();
-      return;
-    }
-
-    try {
-      setStatus("Searching Coinbase assets...");
-
-      const products = await loadProducts();
-
-      if (requestId !== searchRequest) return;
-
-      const matches = products.filter((product) => {
-        const symbol = (product.base_currency || "").toLowerCase();
-        const name = (product.display_name || "").toLowerCase();
-        const pair = (product.product_id || "").toLowerCase();
-
-        return (
-          symbol.startsWith(query) ||
-          name.includes(query) ||
-          pair.includes(query)
-        );
-      });
-
-      showSuggestions(matches);
-
-      setStatus(
-        `${matches.length} matching Coinbase Spot assets found.`
-      );
-    } catch (error) {
-      if (requestId !== searchRequest) return;
-
-      showSuggestions(
-        [],
-        "Asset search unavailable. Check your connection and try again."
-      );
-
-      setStatus(`Asset search unavailable: ${error.message}`);
-      console.error(error);
-    }
-  }
-
-  function updateMarketOptions() {
+    const seq = ++searchSequence;
     selectedProduct = "";
-    hideSuggestions();
-    stopLiveConnection();
-
-    if (assetClass.value === "stocks") {
-      setStatus(
-        "Stocks data is not connected. A stock data provider is required."
-      );
+    const query = assetInput.value.trim().toLowerCase();
+    if (assetClass.value !== "crypto" || marketType.value !== "spot") {
+      closeSuggestions();
+      status("This market is not connected to the current data provider.");
       return;
     }
-
-    if (marketType.value === "futures") {
-      setStatus(
-        "Crypto Futures data is not connected. Spot data will not be substituted."
-      );
-      return;
+    if (!query) { closeSuggestions(); status("Enter an asset name or symbol."); return; }
+    status("Searching available Coinbase USD spot assets...");
+    try {
+      const list = await loadProducts();
+      if (seq !== searchSequence) return;
+      const matches = list.filter(p => {
+        const symbol = (p.base_currency || "").toLowerCase();
+        const name = (p.display_name || "").toLowerCase();
+        const pair = (p.product_id || "").toLowerCase();
+        return symbol.startsWith(query) || name.includes(query) || pair.includes(query);
+      });
+      renderSuggestions(matches, "No matching assets found.");
+      status(`${matches.length} matching Coinbase Spot assets found.`);
+    } catch (error) {
+      if (seq !== searchSequence) return;
+      closeSuggestions();
+      status(`Asset search unavailable: ${error.message}`);
     }
-
-    setStatus(
-      "Crypto Spot selected. Search by asset name or symbol."
-    );
   }
 
-  async function fetchCandles(product, interval, limit) {
-    const granularity = intervals[interval];
+  // Delegated selection: robust on mobile browsers and dynamically-created suggestion buttons.
+  suggestions.addEventListener("pointerdown", (event) => {
+    const option = event.target.closest("button[data-product-id]");
+    if (!option) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const productId = option.dataset.productId;
+    const product = products.find(p => p.product_id === productId);
+    if (!product) { status("The selected asset is no longer available. Search again."); return; }
+    selectedProduct = product.product_id;
+    assetInput.value = product.base_currency || product.product_id;
+    ++searchSequence;
+    closeSuggestions();
+    status(`Selected ${selectedProduct}. Press START RESEARCH.`);
+  });
 
-    if (!granularity) {
-      throw new Error("Unsupported timeframe.");
+  async function fetchCandles(product, timeframe, limit) {
+    const granularity = intervals[timeframe];
+    const url = new URL(`https://api.exchange.coinbase.com/products/${encodeURIComponent(product)}/candles`);
+    url.searchParams.set("granularity", String(granularity));
+    const response = await fetch(url, { headers: { "Accept": "application/json" } });
+    if (!response.ok) throw new Error(`Historical candles unavailable (${response.status}).`);
+    const raw = await response.json();
+    if (!Array.isArray(raw) || !raw.length) throw new Error("No historical candles returned.");
+    const mapped = raw.slice(0, Math.min(limit, 300)).reverse().map(row => ({
+      time: Number(row[0]), low: Number(row[1]), high: Number(row[2]),
+      open: Number(row[3]), close: Number(row[4]), volume: Number(row[5])
+    })).filter(c => Object.values(c).every(Number.isFinite));
+    if (mapped.length < 20) throw new Error("Not enough candle history for a reliable educational assessment.");
+    return mapped;
+  }
+
+  function ema(values, period) {
+    if (values.length < period) return null;
+    const k = 2 / (period + 1);
+    let value = values.slice(0, period).reduce((a,b) => a+b, 0) / period;
+    for (let i = period; i < values.length; i++) value = values[i] * k + value * (1-k);
+    return value;
+  }
+  function rsi(values, period = 14) {
+    if (values.length <= period) return null;
+    let gains = 0, losses = 0;
+    for (let i=1; i<=period; i++) {
+      const d = values[i]-values[i-1];
+      if (d > 0) gains += d; else losses -= d;
     }
-
-    const url = new URL(
-      `https://api.exchange.coinbase.com/products/${encodeURIComponent(product)}/candles`
-    );
-
-    url.searchParams.set("granularity", granularity);
-
-    const response = await fetch(url.toString(), {
-      headers: { Accept: "application/json" }
+    let avgGain = gains/period, avgLoss = losses/period;
+    for (let i=period+1; i<values.length; i++) {
+      const d = values[i]-values[i-1];
+      avgGain = (avgGain*(period-1)+Math.max(d,0))/period;
+      avgLoss = (avgLoss*(period-1)+Math.max(-d,0))/period;
+    }
+    if (avgLoss === 0) return 100;
+    return 100 - 100/(1+avgGain/avgLoss);
+  }
+  function macd(values) {
+    if (values.length < 35) return null;
+    const fast = ema(values, 12), slow = ema(values, 26);
+    if (fast === null || slow === null) return null;
+    return fast - slow;
+  }
+  function analyse(data) {
+    const closes = data.map(c => c.close);
+    const last = data[data.length-1];
+    const e20 = ema(closes,20), e50 = ema(closes,50), r = rsi(closes), m = macd(closes);
+    const recent = data.slice(-30);
+    const high = Math.max(...recent.map(c=>c.high));
+    const low = Math.min(...recent.map(c=>c.low));
+    let up = 0, down = 0;
+    const evidence = [];
+    const add = (name, observation, direction) => {
+      evidence.push({name, observation, direction});
+      if (direction > 0) up++; else if (direction < 0) down++;
+    };
+    if (e20 !== null && e50 !== null) add("EMA 20 / 50", e20 > e50 ? "Bullish alignment" : "Bearish alignment", e20 > e50 ? 1 : -1);
+    if (r !== null) add("RSI (14)", r >= 55 ? `Positive momentum (${r.toFixed(1)})` : r <= 45 ? `Negative momentum (${r.toFixed(1)})` : `Neutral momentum (${r.toFixed(1)})`, r >= 55 ? 1 : r <= 45 ? -1 : 0);
+    if (m !== null) add("MACD (12, 26)", m > 0 ? "Above zero" : "Below zero", m > 0 ? 1 : -1);
+    const avgVol = data.slice(-21,-1).reduce((s,c)=>s+c.volume,0)/20;
+    const volDirection = last.volume > avgVol*1.15 && last.close > last.open ? 1 : last.volume > avgVol*1.15 && last.close < last.open ? -1 : 0;
+    add("Candle volume", volDirection ? (volDirection > 0 ? "Elevated volume on an up candle" : "Elevated volume on a down candle") : "No strong volume expansion", volDirection);
+    const priorHigh = Math.max(...data.slice(-21,-1).map(c=>c.high));
+    const priorLow = Math.min(...data.slice(-21,-1).map(c=>c.low));
+    const structureDirection = last.close > priorHigh ? 1 : last.close < priorLow ? -1 : 0;
+    add("Recent price structure", structureDirection > 0 ? "Close above recent range" : structureDirection < 0 ? "Close below recent range" : "Inside recent range", structureDirection);
+    const total = evidence.length;
+    const score = total ? Math.round(Math.max(up,down)/total*100) : 0;
+    const bias = up > down ? "Bullish evidence tilt" : down > up ? "Bearish evidence tilt" : "Mixed / neutral evidence";
+    const profileBuckets = new Map();
+    data.forEach(c => {
+      const typical = (c.high+c.low+c.close)/3;
+      const key = typical.toPrecision(7);
+      profileBuckets.set(key,(profileBuckets.get(key)||0)+c.volume);
     });
-
-    if (!response.ok) {
-      throw new Error(`Coinbase candle error: ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    if (!Array.isArray(data) || data.length === 0) {
-      throw new Error("No candle data returned.");
-    }
-
-    return data
-      .slice(0, Math.min(limit, 300))
-      .reverse()
-      .map((candle) => ({
-        time: Number(candle[0]),
-        low: Number(candle[1]),
-        high: Number(candle[2]),
-        open: Number(candle[3]),
-        close: Number(candle[4]),
-        volume: Number(candle[5])
-      }));
-  }
-
-  function calculateStructure(candles) {
-    const highs = [];
-    const lows = [];
-
-    for (let i = 2; i < candles.length - 2; i++) {
-      const current = candles[i];
-
-      if (
-        current.high > candles[i - 1].high &&
-        current.high > candles[i - 2].high &&
-        current.high > candles[i + 1].high &&
-        current.high > candles[i + 2].high
-      ) {
-        highs.push(current.high);
-      }
-
-      if (
-        current.low < candles[i - 1].low &&
-        current.low < candles[i - 2].low &&
-        current.low < candles[i + 1].low &&
-        current.low < candles[i + 2].low
-      ) {
-        lows.push(current.low);
-      }
-    }
-
-    const last = candles[candles.length - 1];
-
-    const lastHigh = highs[highs.length - 1];
-    const previousHigh = highs[highs.length - 2];
-    const lastLow = lows[lows.length - 1];
-    const previousLow = lows[lows.length - 2];
-
-    let trend = "Insufficient structure";
-    let swing = "Not enough swing data";
-    let bos = "Not detected";
-    let choch = "Not detected";
-
-    if (lastHigh && previousHigh && lastLow && previousLow) {
-      if (
-        lastHigh > previousHigh &&
-        lastLow > previousLow
-      ) {
-        trend = "Bullish structure";
-        swing = "HH / HL";
-      } else if (
-        lastHigh < previousHigh &&
-        lastLow < previousLow
-      ) {
-        trend = "Bearish structure";
-        swing = "LH / LL";
-      } else {
-        trend = "Mixed / Range structure";
-        swing = "Mixed swings";
-      }
-
-      if (last.close > lastHigh) {
-        bos = "Possible bullish BOS";
-      } else if (last.close < lastLow) {
-        bos = "Possible bearish BOS";
-      }
-    }
-
-    return { trend, swing, bos, choch };
-  }
-
-  function calculateProfile(candles) {
-    const buckets = new Map();
-    let totalVolume = 0;
-
-    candles.forEach((candle) => {
-      const price =
-        (candle.high + candle.low + candle.close) / 3;
-
-      const key = price.toFixed(2);
-
-      buckets.set(
-        key,
-        (buckets.get(key) || 0) + candle.volume
-      );
-
-      totalVolume += candle.volume;
-    });
-
-    const rows = [...buckets.entries()];
-
-    if (!rows.length || totalVolume <= 0) {
-      return { poc: "N/A", vah: "N/A", val: "N/A" };
-    }
-
-    const poc = rows.reduce((best, row) =>
-      row[1] > best[1] ? row : best
-    );
-
-    const selected = [...rows]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, Math.max(1, Math.ceil(rows.length * 0.3)));
-
-    const prices = selected.map((row) => Number(row[0]));
-
+    const rows = [...profileBuckets.entries()];
+    const pocRow = rows.reduce((best,row)=>row[1]>best[1]?row:best,rows[0]);
+    const topRows = [...rows].sort((a,b)=>b[1]-a[1]).slice(0,Math.max(1,Math.ceil(rows.length*.3)));
+    const prices = topRows.map(r=>Number(r[0]));
     return {
-      poc: Number(poc[0]).toFixed(2),
-      vah: Math.max(...prices).toFixed(2),
-      val: Math.min(...prices).toFixed(2)
+      e20,e50,rsi:r,macd:m,up,down,score,bias,evidence,high,low,
+      poc:pocRow ? Number(pocRow[0]) : null,
+      vah:prices.length ? Math.max(...prices) : null,
+      val:prices.length ? Math.min(...prices) : null,
+      swing: last.close > high*.999 ? "Near recent range high" : last.close < low*1.001 ? "Near recent range low" : "Within recent range"
     };
   }
 
-  function renderCharts(candles) {
-    if (typeof LightweightCharts === "undefined") {
-      throw new Error("Chart library did not load.");
-    }
-
-    const priceContainer = $("priceChart");
-    const volumeContainer = $("volumeChart");
-
-    if (!priceContainer || !volumeContainer) {
-      throw new Error("Chart containers were not found.");
-    }
-
+  function renderCharts(data) {
+    if (!window.LightweightCharts) throw new Error("Chart library failed to load. Check your connection.");
+    const pc = $("priceChart"), vc = $("volumeChart");
     if (priceChart) priceChart.remove();
     if (volumeChart) volumeChart.remove();
-
-    priceChart = LightweightCharts.createChart(priceContainer, {
-      width: priceContainer.clientWidth,
-      height: 320,
-      layout: {
-        background: { color: "#10141d" },
-        textColor: "#d1d5db"
-      },
-      grid: {
-        vertLines: { color: "#202938" },
-        horzLines: { color: "#202938" }
-      },
-      timeScale: {
-        timeVisible: true,
-        secondsVisible: false
-      }
+    priceChart = LightweightCharts.createChart(pc, {
+      width: pc.clientWidth, height: pc.clientHeight || 320,
+      layout:{background:{color:"#0b1425"},textColor:"#9fb2ce"},
+      grid:{vertLines:{color:"#1b2a40"},horzLines:{color:"#1b2a40"}},
+      rightPriceScale:{borderColor:"#263750"},
+      timeScale:{borderColor:"#263750",timeVisible:true,secondsVisible:false},
+      crosshair:{mode:0}
     });
-
-    priceSeries = priceChart.addCandlestickSeries();
-
-    priceSeries.setData(candles.map((candle) => ({
-      time: candle.time,
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close
-    })));
-
-    volumeChart = LightweightCharts.createChart(volumeContainer, {
-      width: volumeContainer.clientWidth,
-      height: 150,
-      layout: {
-        background: { color: "#10141d" },
-        textColor: "#d1d5db"
-      },
-      grid: {
-        vertLines: { color: "#202938" },
-        horzLines: { color: "#202938" }
-      },
-      timeScale: {
-        timeVisible: true,
-        secondsVisible: false
-      }
+    candleSeries = priceChart.addCandlestickSeries({
+      upColor:"#36dfaa",downColor:"#ff668a",borderUpColor:"#36dfaa",
+      borderDownColor:"#ff668a",wickUpColor:"#36dfaa",wickDownColor:"#ff668a"
     });
-
-    volumeSeries = volumeChart.addHistogramSeries({
-      priceFormat: { type: "volume" },
-      priceScaleId: ""
+    candleSeries.setData(data.map(c=>({time:c.time,open:c.open,high:c.high,low:c.low,close:c.close})));
+    volumeChart = LightweightCharts.createChart(vc,{
+      width:vc.clientWidth,height:vc.clientHeight||135,
+      layout:{background:{color:"#0b1425"},textColor:"#9fb2ce"},
+      grid:{vertLines:{color:"#1b2a40"},horzLines:{color:"#1b2a40"}},
+      timeScale:{borderColor:"#263750",timeVisible:true,secondsVisible:false}
     });
-
-    volumeSeries.setData(candles.map((candle) => ({
-      time: candle.time,
-      value: candle.volume,
-      color: candle.close >= candle.open ? "#16a34a" : "#dc2626"
-    })));
-
+    volumeSeries = volumeChart.addHistogramSeries({priceFormat:{type:"volume"},priceScaleId:""});
+    volumeSeries.setData(data.map(c=>({time:c.time,value:c.volume,color:c.close>=c.open?"#36dfaa88":"#ff668a88"})));
     priceChart.timeScale().fitContent();
     volumeChart.timeScale().fitContent();
-
-    activeCandles = candles.map((candle) => ({ ...candle }));
+    candles = data.map(c=>({...c}));
+    const resize = () => {
+      if (priceChart && pc.clientWidth) priceChart.applyOptions({width:pc.clientWidth});
+      if (volumeChart && vc.clientWidth) volumeChart.applyOptions({width:vc.clientWidth});
+    };
+    if (window.ResizeObserver) {
+      if (window._nexusResizeObserver) window._nexusResizeObserver.disconnect();
+      window._nexusResizeObserver = new ResizeObserver(resize);
+      window._nexusResizeObserver.observe(pc);
+      window._nexusResizeObserver.observe(vc);
+    }
   }
 
-  function connectLiveData(product, granularity) {
-    stopLiveConnection();
+  function renderAssessment(a, product, timeframe) {
+    setText("trendResult", a.bias);
+    setText("swingResult", a.swing);
+    setText("rsiResult", a.rsi === null ? "N/A" : a.rsi.toFixed(1));
+    setText("rsiState", a.rsi === null ? "Insufficient history" : a.rsi >= 70 ? "High momentum reading" : a.rsi <= 30 ? "Low momentum reading" : "Mid-range momentum");
+    setText("macdResult", a.macd === null ? "N/A" : a.macd > 0 ? "Positive" : "Negative");
+    setText("macdState", a.macd === null ? "Insufficient history" : "MACD line relative to zero");
+    setText("emaResult", a.e20 === null || a.e50 === null ? "N/A" : a.e20 > a.e50 ? "Bullish" : "Bearish");
+    setText("evidenceScore", String(a.score));
+    $("scoreBar").style.width = `${a.score}%`;
+    setText("biasResult", a.bias);
+    setText("evidenceExplanation", `${a.up} bullish, ${a.down} bearish and ${a.evidence.length-a.up-a.down} neutral evidence observations. This alignment score is not a win rate or probability of profit.`);
+    setText("pocValue", a.poc ? fmt(a.poc) : "N/A");
+    setText("vahValue", a.vah ? fmt(a.vah) : "N/A");
+    setText("valValue", a.val ? fmt(a.val) : "N/A");
+    const list = $("evidenceList");
+    list.replaceChildren();
+    a.evidence.forEach(item=>{
+      const row=document.createElement("div");row.className="evidence-row";
+      const name=document.createElement("span");name.textContent=item.name;
+      const val=document.createElement("b");val.textContent=item.observation;
+      row.append(name,val);list.appendChild(row);
+    });
+    setText("researchReport",
+`ASSET: ${product}
+MARKET: CRYPTO SPOT
+DATA PROVIDER: COINBASE EXCHANGE
+TIMEFRAME: ${timeframe}
+HISTORICAL CANDLES: ${candles.length}
 
-    setStatus(
-      `Historical data loaded. Connecting live feed for ${product}...`
-    );
+MARKET EVIDENCE
+${a.evidence.map(e=>`- ${e.name}: ${e.observation}`).join("\n")}
 
-    const socket = new WebSocket(
-      "wss://ws-feed.exchange.coinbase.com"
-    );
+EVIDENCE ALIGNMENT: ${a.score}/100
+BULLISH OBSERVATIONS: ${a.up}
+BEARISH OBSERVATIONS: ${a.down}
 
+RECENT RANGE HIGH: ${fmt(a.high)}
+RECENT RANGE LOW: ${fmt(a.low)}
+APPROXIMATE POC: ${a.poc ? fmt(a.poc) : "N/A"}
+
+LIMITATIONS
+This is a descriptive educational assessment based on the selected public spot feed.
+The score measures indicator agreement, not probability of profit.
+No buy/sell instruction, execution, or personalized trade levels are generated.`);
+  }
+
+  function connectLive(product, granularity) {
+    stopLive();
+    status(`Historical candles loaded. Connecting live Coinbase feed for ${product}...`);
+    const socket = new WebSocket("wss://ws-feed.exchange.coinbase.com");
     liveSocket = socket;
-
     socket.onopen = () => {
-      socket.send(JSON.stringify({
-        type: "subscribe",
-        product_ids: [product],
-        channels: ["ticker"]
-      }));
-
-      setStatus(
-        `Live connection active. Waiting for ${product} market updates...`
-      );
+      socket.send(JSON.stringify({type:"subscribe",product_ids:[product],channels:["ticker"]}));
+      status(`Live feed connected for ${product}. Waiting for market updates...`);
+      setText("systemStatus","LIVE FEED CONNECTED");
     };
-
-    socket.onmessage = (event) => {
-      try {
-        const message = JSON.parse(event.data);
-
-        if (
-          message.type !== "ticker" ||
-          message.product_id !== product ||
-          !message.price
-        ) {
-          return;
-        }
-
-        const price = Number(message.price);
-        const tradeSize = Number(message.last_size || 0);
-
-        if (!Number.isFinite(price) || !activeCandles.length) {
-          return;
-        }
-
-        const timestamp = Math.floor(
-          new Date(message.time).getTime() / 1000
-        );
-
-        if (!Number.isFinite(timestamp)) return;
-
-        const candleTime =
-          Math.floor(timestamp / granularity) * granularity;
-
-        const last =
-          activeCandles[activeCandles.length - 1];
-
-        if (candleTime < last.time) return;
-
-        if (candleTime > last.time) {
-          const next = {
-            time: candleTime,
-            open: last.close,
-            high: price,
-            low: price,
-            close: price,
-            volume: tradeSize
-          };
-
-          activeCandles.push(next);
-
-          if (activeCandles.length > 300) {
-            activeCandles.shift();
-            priceSeries.setData(activeCandles.map((c) => ({
-              time: c.time,
-              open: c.open,
-              high: c.high,
-              low: c.low,
-              close: c.close
-            })));
-
-            volumeSeries.setData(activeCandles.map((c) => ({
-              time: c.time,
-              value: c.volume,
-              color: c.close >= c.open ? "#16a34a" : "#dc2626"
-            })));
-          } else {
-            priceSeries.update({
-              time: next.time,
-              open: next.open,
-              high: next.high,
-              low: next.low,
-              close: next.close
-            });
-
-            volumeSeries.update({
-              time: next.time,
-              value: next.volume,
-              color: next.close >= next.open ? "#16a34a" : "#dc2626"
-            });
-          }
-        } else {
-          last.high = Math.max(last.high, price);
-          last.low = Math.min(last.low, price);
-          last.close = price;
-          last.volume += tradeSize;
-
-          priceSeries.update({
-            time: last.time,
-            open: last.open,
-            high: last.high,
-            low: last.low,
-            close: last.close
-          });
-
-          volumeSeries.update({
-            time: last.time,
-            value: last.volume,
-            color: last.close >= last.open ? "#16a34a" : "#dc2626"
-          });
-        }
-
-        setText("marketPrice", formatPrice(price));
-        setText("systemStatus", "LIVE DATA");
-
-      } catch (error) {
-        console.error("Live update error:", error);
+    socket.onmessage = event => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch (_) { return; }
+      if (msg.type !== "ticker" || msg.product_id !== product) return;
+      const price = Number(msg.price);
+      if (!Number.isFinite(price) || !candles.length) return;
+      const time = Math.floor(new Date(msg.time).getTime()/1000);
+      if (!Number.isFinite(time)) return;
+      const bucket = Math.floor(time/granularity)*granularity;
+      const last = candles[candles.length-1];
+      if (bucket < last.time) return;
+      if (bucket > last.time) {
+        const next={time:bucket,open:last.close,high:price,low:price,close:price,volume:Number(msg.last_size)||0};
+        candles.push(next);
+        candleSeries.update({time:next.time,open:next.open,high:next.high,low:next.low,close:next.close});
+        volumeSeries.update({time:next.time,value:next.volume,color:"#36dfaa88"});
+      } else {
+        last.high=Math.max(last.high,price);last.low=Math.min(last.low,price);last.close=price;
+        last.volume+=Number(msg.last_size)||0;
+        candleSeries.update({time:last.time,open:last.open,high:last.high,low:last.low,close:last.close});
+        volumeSeries.update({time:last.time,value:last.volume,color:last.close>=last.open?"#36dfaa88":"#ff668a88"});
       }
+      setText("marketPrice",fmt(price));
+      if (lastPrice !== null) setText("priceChange",price>=lastPrice?"Price update ↑":"Price update ↓");
+      lastPrice=price;
+      setText("systemStatus","LIVE DATA STREAM");
+      // Refresh descriptive evidence no more than on received trade ticks.
+      const assessment=analyse(candles);
+      renderAssessment(assessment,product,timeframeSelect.value);
     };
-
-    socket.onerror = () => {
-      setStatus(
-        "Live feed connection error. Historical chart remains available."
-      );
-      setText("systemStatus", "LIVE FEED ERROR");
-    };
-
-    socket.onclose = () => {
-      if (liveSocket === socket) {
-        setStatus(
-          "Live feed disconnected. Historical data remains available."
-        );
-        setText("systemStatus", "LIVE FEED DISCONNECTED");
-      }
-    };
+    socket.onerror=()=>{status("Live feed error. Historical chart remains available.");setText("systemStatus","LIVE FEED ERROR");};
+    socket.onclose=()=>{if(liveSocket===socket){status("Live feed disconnected. Historical data remains available.");setText("systemStatus","LIVE FEED DISCONNECTED");}};
   }
 
   async function runResearch() {
-    if (assetClass.value !== "crypto") {
-      setStatus(
-        "Research unavailable: Stocks data provider is not connected."
-      );
+    if (assetClass.value !== "crypto" || marketType.value !== "spot") {
+      stopLive(); closeSuggestions();
+      status(assetClass.value==="stocks"
+        ? "Stocks provider is not connected yet. No substitute data will be shown."
+        : "Crypto Futures provider is not connected yet. Coinbase Spot data will not be substituted.");
       return;
     }
-
-    if (marketType.value !== "spot") {
-      setStatus(
-        "Research unavailable: Futures data is not connected. Spot data will not be used as a substitute."
-      );
-      return;
-    }
-
     if (!selectedProduct) {
-      setStatus(
-        "Select an asset from the search suggestions first."
-      );
+      status("Select an asset from the search suggestions first. Type a symbol and tap one of the results.");
+      assetInput.focus();
       return;
     }
-
-    const interval = timeframeSelect.value || "15m";
-    const limit = Math.min(
-      300,
-      Math.max(20, Number(limitSelect.value || 100))
-    );
-
-    button.disabled = true;
-    stopLiveConnection();
-
-    setStatus("Retrieving Coinbase Spot market data...");
-
-    if (dashboard) dashboard.hidden = false;
-
+    const product=selectedProduct;
+    const timeframe=timeframeSelect.value||"15m";
+    const limit=Math.min(300,Math.max(50,Number(limitSelect.value)||300));
+    startButton.disabled=true;stopLive();
+    status(`Retrieving ${product} historical candles...`);
+    dashboard.hidden=false;
     try {
-      const candles = await fetchCandles(
-        selectedProduct,
-        interval,
-        limit
-      );
-
-      activeGranularity = intervals[interval];
-
-      const structure = calculateStructure(candles);
-      const profile = calculateProfile(candles);
-      const latest = candles[candles.length - 1];
-
-      setText("marketSymbol", selectedProduct);
-      setText("marketPrice", formatPrice(latest.close));
-      setText("chartTimeframe", interval.toUpperCase());
-
-      setText("trendResult", structure.trend);
-      setText("swingResult", structure.swing);
-      setText("bosResult", structure.bos);
-      setText("chochResult", structure.choch);
-
-      setText("pocValue", profile.poc);
-      setText("vahValue", profile.vah);
-      setText("valValue", profile.val);
-
-      renderCharts(candles);
-
-      setText(
-        "researchReport",
-        `Asset: ${selectedProduct}
-Market: Crypto Spot
-Data Provider: Coinbase
-Timeframe: ${interval}
-Historical candles: ${candles.length}
-Latest historical close: ${latest.close}
-
-Structure: ${structure.trend}
-Swing classification: ${structure.swing}
-BOS observation: ${structure.bos}
-CHOCH observation: ${structure.choch}
-
-Approximate volume profile:
-POC: ${profile.poc}
-VAH: ${profile.vah}
-VAL: ${profile.val}
-
-Live ticker connection is being started.
-
-This is educational market research, not a trading recommendation or instruction.`
-      );
-
-      connectLiveData(selectedProduct, activeGranularity);
-
-      setText("systemStatus", "CONNECTING LIVE DATA");
-
-    } catch (error) {
-      setStatus(`Research unavailable: ${error.message}`);
-      setText("systemStatus", "DATA SOURCE UNAVAILABLE");
+      const data=await fetchCandles(product,timeframe,limit);
+      if (product!==selectedProduct) return;
+      renderCharts(data);
+      const assessment=analyse(data);
+      setText("marketSymbol",product);
+      setText("marketPrice",fmt(data[data.length-1].close));
+      setText("priceChange","Historical close");
+      setText("chartTimeframe",timeframe.toUpperCase());
+      setText("systemStatus","HISTORICAL DATA LOADED");
+      renderAssessment(assessment,product,timeframe);
+      activeInterval=intervals[timeframe];
+      connectLive(product,activeInterval);
+    } catch(error) {
+      status(`Research unavailable: ${error.message}`);
+      setText("systemStatus","DATA SOURCE UNAVAILABLE");
       console.error(error);
     } finally {
-      button.disabled = false;
+      startButton.disabled=false;
     }
   }
 
-  assetInput.addEventListener("input", () => {
-    selectedProduct = "";
-    searchAssets();
-  });
+  assetInput.addEventListener("input",searchAssets);
+  $("clearSearch").addEventListener("click",()=>{assetInput.value="";selectedProduct="";closeSuggestions();assetInput.focus();status("Enter an asset name or symbol.");});
+  assetClass.addEventListener("change",()=>{selectedProduct="";closeSuggestions();stopLive();status(assetClass.value==="stocks"?"Stocks provider is not connected yet.":"Crypto Spot is available through Coinbase.");});
+  marketType.addEventListener("change",()=>{selectedProduct="";closeSuggestions();stopLive();status(marketType.value==="futures"?"Crypto Futures provider is not connected yet. Spot data will not be substituted.":"Crypto Spot selected. Search for an asset.");});
+  document.addEventListener("pointerdown",event=>{if(!suggestions.contains(event.target)&&event.target!==assetInput&&!event.target.closest(".search-wrap"))closeSuggestions();});
+  startButton.addEventListener("click",runResearch);
 
-  assetClass.addEventListener("change", updateMarketOptions);
-  marketType.addEventListener("change", updateMarketOptions);
+  loadProducts().then(list=>{
+    const btc=list.find(p=>p.product_id==="BTC-USD");
+    if(btc){selectedProduct=btc.product_id;assetInput.value="BTC";status(`${list.length} Coinbase USD Spot assets loaded. BTC-USD is selected. You can search another asset.`);}
+    else status(`${list.length} Coinbase USD Spot assets loaded. Search for an asset.`);
+    setText("systemStatus","SYSTEM READY");
+  }).catch(error=>{status(`Asset list unavailable: ${error.message}`);setText("systemStatus","DATA SOURCE UNAVAILABLE");});
 
-  document.addEventListener("click", (event) => {
-    if (
-      suggestions &&
-      !suggestions.contains(event.target) &&
-      event.target !== assetInput
-    ) {
-      hideSuggestions();
-    }
-  });
-
-  button.addEventListener("click", runResearch);
-
-  loadProducts()
-    .then((products) => {
-      const btc = products.find(
-        (product) => product.product_id === "BTC-USD"
-      );
-
-      if (btc) {
-        selectedProduct = btc.product_id;
-
-        setStatus(
-          `${products.length} Coinbase Spot assets loaded. Search by name or symbol.`
-        );
-      } else {
-        setStatus(
-          "Asset list loaded. Search for an available asset."
-        );
-      }
-    })
-    .catch((error) => {
-      setStatus(`Asset list unavailable: ${error.message}`);
-      console.error(error);
-    });
-
-  console.log("NEXUS AI Research Engine initialized.");
+  window.addEventListener("beforeunload",stopLive);
+  console.log("NEXUS AI v4.0 research engine initialized.");
 });
