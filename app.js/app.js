@@ -1,3 +1,4 @@
+
 "use strict";
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -13,52 +14,99 @@ document.addEventListener("DOMContentLoaded", () => {
   const dashboard = $("marketDashboard");
   const suggestions = $("assetSuggestions");
 
-  const intervals = { "15m": 900, "1h": 3600, "4h": 21600 };
+  if (
+    !assetInput ||
+    !assetClass ||
+    !marketType ||
+    !timeframeSelect ||
+    !limitSelect ||
+    !startButton ||
+    !statusEl ||
+    !dashboard ||
+    !suggestions
+  ) {
+    console.error("NEXUS AI: Required page elements are missing.");
+    return;
+  }
+
+  const intervals = {
+    "15m": 900,
+    "1h": 3600,
+    "4h": 21600
+  };
 
   let products = [];
   let productsPromise = null;
   let selectedProduct = "";
   let searchSequence = 0;
+
   let priceChart = null;
   let volumeChart = null;
   let candleSeries = null;
   let volumeSeries = null;
+
   let liveSocket = null;
   let candles = [];
   let lastPrice = null;
 
   const status = message => {
-    if (statusEl) statusEl.textContent = message;
+    statusEl.textContent = message;
   };
 
   const setText = (id, value) => {
-    const el = $(id);
-    if (el) el.textContent = value;
+    const element = $(id);
+    if (element) element.textContent = value;
   };
 
-  const fmt = value =>
-    Number(value).toLocaleString("en-US", {
+  const fmt = value => {
+    const number = Number(value);
+
+    if (!Number.isFinite(number)) return "N/A";
+
+    return number.toLocaleString("en-US", {
       maximumFractionDigits: 8
     });
+  };
+
+  function cleanField(value) {
+    if (typeof value !== "string") return "";
+
+    const cleaned = value.trim();
+
+    if (
+      !cleaned ||
+      cleaned.toLowerCase() === "undefined" ||
+      cleaned.toLowerCase() === "null"
+    ) {
+      return "";
+    }
+
+    return cleaned;
+  }
 
   function getProductId(product) {
-    return product.product_id || product.id || "";
+    return (
+      cleanField(product.product_id) ||
+      cleanField(product.id) ||
+      ""
+    );
   }
 
   function getSymbol(product) {
+    const id = getProductId(product);
+
     return (
-      product.base_currency ||
-      product.baseCurrency ||
-      product.display_name ||
-      getProductId(product).split("-")[0] ||
+      cleanField(product.base_currency) ||
+      cleanField(product.baseCurrency) ||
+      id.split("-")[0] ||
       "Unknown"
     );
   }
 
   function getProductName(product) {
     return (
-      product.display_name ||
-      product.name ||
+      cleanField(product.display_name) ||
+      cleanField(product.name) ||
       getSymbol(product)
     );
   }
@@ -75,8 +123,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function closeSuggestions() {
-    if (!suggestions) return;
-
     suggestions.classList.remove("open");
     suggestions.replaceChildren();
   }
@@ -89,7 +135,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const response = await fetch(
         "https://api.exchange.coinbase.com/products",
         {
-          headers: { Accept: "application/json" }
+          headers: {
+            Accept: "application/json"
+          }
         }
       );
 
@@ -108,9 +156,10 @@ document.addEventListener("DOMContentLoaded", () => {
       products = data
         .filter(product => {
           const id = getProductId(product);
+
           const quote =
-            product.quote_currency ||
-            product.quoteCurrency ||
+            cleanField(product.quote_currency) ||
+            cleanField(product.quoteCurrency) ||
             id.split("-")[1];
 
           return (
@@ -154,6 +203,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const nameText = getProductName(product);
 
       const button = document.createElement("button");
+
       button.type = "button";
       button.className = "suggestion-item";
       button.setAttribute("role", "option");
@@ -163,10 +213,11 @@ document.addEventListener("DOMContentLoaded", () => {
       symbol.textContent = symbolText;
 
       const detail = document.createElement("span");
+
       detail.textContent =
         nameText === symbolText
           ? productId
-          : `${nameText} · ${productId}`;
+          : `${productId} · ${nameText}`;
 
       button.append(symbol, detail);
       suggestions.appendChild(button);
@@ -175,13 +226,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function searchAssets() {
     const sequence = ++searchSequence;
+
     selectedProduct = "";
 
     const query = assetInput.value.trim().toLowerCase();
 
-    if (assetClass.value !== "crypto" || marketType.value !== "spot") {
+    if (
+      assetClass.value !== "crypto" ||
+      marketType.value !== "spot"
+    ) {
       closeSuggestions();
-      status("This market is not connected to the current data provider.");
+      status(
+        "This market is not connected to the current data provider."
+      );
       return;
     }
 
@@ -219,7 +276,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (sequence !== searchSequence) return;
 
       closeSuggestions();
-      status(`Asset search unavailable: ${error.message}`);
+
+      status(
+        `Asset search unavailable: ${error.message}`
+      );
     }
   }
 
@@ -240,7 +300,9 @@ document.addEventListener("DOMContentLoaded", () => {
     );
 
     if (!product) {
-      status("The selected asset is no longer available. Search again.");
+      status(
+        "The selected asset is no longer available. Search again."
+      );
       return;
     }
 
@@ -266,10 +328,15 @@ document.addEventListener("DOMContentLoaded", () => {
       `https://api.exchange.coinbase.com/products/${encodeURIComponent(product)}/candles`
     );
 
-    url.searchParams.set("granularity", String(granularity));
+    url.searchParams.set(
+      "granularity",
+      String(granularity)
+    );
 
     const response = await fetch(url, {
-      headers: { Accept: "application/json" }
+      headers: {
+        Accept: "application/json"
+      }
     });
 
     if (!response.ok) {
@@ -314,8 +381,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const multiplier = 2 / (period + 1);
 
     let value =
-      values.slice(0, period).reduce((a, b) => a + b, 0) /
-      period;
+      values
+        .slice(0, period)
+        .reduce((a, b) => a + b, 0) / period;
 
     for (let i = period; i < values.length; i++) {
       value =
@@ -358,7 +426,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (averageLoss === 0) return 100;
 
-    return 100 - 100 / (1 + averageGain / averageLoss);
+    return (
+      100 -
+      100 / (1 + averageGain / averageLoss)
+    );
   }
 
   function macd(values) {
@@ -383,8 +454,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const recent = data.slice(-30);
 
-    const high = Math.max(...recent.map(c => c.high));
-    const low = Math.min(...recent.map(c => c.low));
+    const high = Math.max(
+      ...recent.map(candle => candle.high)
+    );
+
+    const low = Math.min(
+      ...recent.map(candle => candle.low)
+    );
 
     let up = 0;
     let down = 0;
@@ -392,7 +468,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const evidence = [];
 
     const add = (name, observation, direction) => {
-      evidence.push({ name, observation, direction });
+      evidence.push({
+        name,
+        observation,
+        direction
+      });
 
       if (direction > 0) up++;
       else if (direction < 0) down++;
@@ -401,7 +481,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e20 !== null && e50 !== null) {
       add(
         "EMA 20 / 50",
-        e20 > e50 ? "Bullish alignment" : "Bearish alignment",
+        e20 > e50
+          ? "Bullish alignment"
+          : "Bearish alignment",
         e20 > e50 ? 1 : -1
       );
     }
@@ -427,14 +509,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const volumeSample = data.slice(-21, -1);
+
     const avgVolume =
-      volumeSample.reduce((sum, candle) => sum + candle.volume, 0) /
-      Math.max(volumeSample.length, 1);
+      volumeSample.reduce(
+        (sum, candle) => sum + candle.volume,
+        0
+      ) / Math.max(volumeSample.length, 1);
 
     const volumeDirection =
-      last.volume > avgVolume * 1.15 && last.close > last.open
+      last.volume > avgVolume * 1.15 &&
+      last.close > last.open
         ? 1
-        : last.volume > avgVolume * 1.15 && last.close < last.open
+        : last.volume > avgVolume * 1.15 &&
+          last.close < last.open
           ? -1
           : 0;
 
@@ -450,8 +537,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const previous = data.slice(-21, -1);
 
-    const previousHigh = Math.max(...previous.map(c => c.high));
-    const previousLow = Math.min(...previous.map(c => c.low));
+    const previousHigh = Math.max(
+      ...previous.map(candle => candle.high)
+    );
+
+    const previousLow = Math.min(
+      ...previous.map(candle => candle.low)
+    );
 
     const structureDirection =
       last.close > previousHigh
@@ -473,7 +565,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const total = evidence.length;
 
     const score = total
-      ? Math.round(Math.max(up, down) / total * 100)
+      ? Math.round(
+          Math.max(up, down) / total * 100
+        )
       : 0;
 
     const bias =
@@ -500,15 +594,21 @@ document.addEventListener("DOMContentLoaded", () => {
     const rows = [...buckets.entries()];
 
     const pocRow = rows.reduce(
-      (best, row) => row[1] > best[1] ? row : best,
+      (best, row) =>
+        row[1] > best[1] ? row : best,
       rows[0]
     );
 
     const topRows = [...rows]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, Math.max(1, Math.ceil(rows.length * 0.3)));
+      .slice(
+        0,
+        Math.max(1, Math.ceil(rows.length * 0.3))
+      );
 
-    const prices = topRows.map(row => Number(row[0]));
+    const prices = topRows.map(
+      row => Number(row[0])
+    );
 
     return {
       e20,
@@ -544,28 +644,37 @@ document.addEventListener("DOMContentLoaded", () => {
     const priceContainer = $("priceChart");
     const volumeContainer = $("volumeChart");
 
+    if (!priceContainer || !volumeContainer) {
+      throw new Error("Chart containers are missing.");
+    }
+
     if (priceChart) priceChart.remove();
     if (volumeChart) volumeChart.remove();
 
-    priceChart = LightweightCharts.createChart(priceContainer, {
-      width: priceContainer.clientWidth,
-      height: priceContainer.clientHeight || 320,
-      layout: {
-        background: { color: "#0b1425" },
-        textColor: "#9fb2ce"
-      },
-      grid: {
-        vertLines: { color: "#1b2a40" },
-        horzLines: { color: "#1b2a40" }
-      },
-      rightPriceScale: { borderColor: "#263750" },
-      timeScale: {
-        borderColor: "#263750",
-        timeVisible: true,
-        secondsVisible: false
-      },
-      crosshair: { mode: 0 }
-    });
+    priceChart = LightweightCharts.createChart(
+      priceContainer,
+      {
+        width: priceContainer.clientWidth,
+        height: priceContainer.clientHeight || 320,
+        layout: {
+          background: { color: "#0b1425" },
+          textColor: "#9fb2ce"
+        },
+        grid: {
+          vertLines: { color: "#1b2a40" },
+          horzLines: { color: "#1b2a40" }
+        },
+        rightPriceScale: {
+          borderColor: "#263750"
+        },
+        timeScale: {
+          borderColor: "#263750",
+          timeVisible: true,
+          secondsVisible: false
+        },
+        crosshair: { mode: 0 }
+      }
+    );
 
     candleSeries = priceChart.addCandlestickSeries({
       upColor: "#36dfaa",
@@ -586,19 +695,24 @@ document.addEventListener("DOMContentLoaded", () => {
       }))
     );
 
-    volumeChart = LightweightCharts.createChart(volumeContainer, {
-      width: volumeContainer.clientWidth,
-      height: volumeContainer.clientHeight || 135,
-      layout: {
-        background: { color: "#0b1425" },
-        textColor: "#9fb2ce"
-      },
-      grid: {
-        vertLines: { color: "#1b2a40" },
-        horzLines: { color: "#1b2a40" }
-      },
-      timeScale: { borderColor: "#263750" }
-    });
+    volumeChart = LightweightCharts.createChart(
+      volumeContainer,
+      {
+        width: volumeContainer.clientWidth,
+        height: volumeContainer.clientHeight || 135,
+        layout: {
+          background: { color: "#0b1425" },
+          textColor: "#9fb2ce"
+        },
+        grid: {
+          vertLines: { color: "#1b2a40" },
+          horzLines: { color: "#1b2a40" }
+        },
+        timeScale: {
+          borderColor: "#263750"
+        }
+      }
+    );
 
     volumeSeries = volumeChart.addHistogramSeries({
       priceFormat: { type: "volume" },
@@ -640,7 +754,9 @@ document.addEventListener("DOMContentLoaded", () => {
         window._nexusResizeObserver.disconnect();
       }
 
-      window._nexusResizeObserver = new ResizeObserver(resize);
+      window._nexusResizeObserver =
+        new ResizeObserver(resize);
+
       window._nexusResizeObserver.observe(priceContainer);
       window._nexusResizeObserver.observe(volumeContainer);
     }
@@ -652,7 +768,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     setText(
       "rsiResult",
-      assessment.rsi === null ? "N/A" : assessment.rsi.toFixed(1)
+      assessment.rsi === null
+        ? "N/A"
+        : assessment.rsi.toFixed(1)
     );
 
     setText(
@@ -684,30 +802,51 @@ document.addEventListener("DOMContentLoaded", () => {
 
     setText(
       "emaResult",
-      assessment.e20 === null || assessment.e50 === null
+      assessment.e20 === null ||
+      assessment.e50 === null
         ? "N/A"
         : assessment.e20 > assessment.e50
           ? "Bullish"
           : "Bearish"
     );
 
-    setText("evidenceScore", String(assessment.score));
+    setText(
+      "evidenceScore",
+      String(assessment.score)
+    );
 
     const scoreBar = $("scoreBar");
-    if (scoreBar) scoreBar.style.width = `${assessment.score}%`;
+
+    if (scoreBar) {
+      scoreBar.style.width =
+        `${assessment.score}%`;
+    }
 
     setText("biasResult", assessment.bias);
 
     setText(
       "evidenceExplanation",
       `${assessment.up} bullish, ${assessment.down} bearish and ${
-        assessment.evidence.length - assessment.up - assessment.down
+        assessment.evidence.length -
+        assessment.up -
+        assessment.down
       } neutral evidence observations. This alignment score is not a win rate or probability of profit.`
     );
 
-    setText("pocValue", assessment.poc ? fmt(assessment.poc) : "N/A");
-    setText("vahValue", assessment.vah ? fmt(assessment.vah) : "N/A");
-    setText("valValue", assessment.val ? fmt(assessment.val) : "N/A");
+    setText(
+      "pocValue",
+      assessment.poc ? fmt(assessment.poc) : "N/A"
+    );
+
+    setText(
+      "vahValue",
+      assessment.vah ? fmt(assessment.vah) : "N/A"
+    );
+
+    setText(
+      "valValue",
+      assessment.val ? fmt(assessment.val) : "N/A"
+    );
 
     const list = $("evidenceList");
 
@@ -739,7 +878,9 @@ HISTORICAL CANDLES: ${candles.length}
 
 MARKET EVIDENCE
 ${assessment.evidence
-  .map(item => `- ${item.name}: ${item.observation}`)
+  .map(item =>
+    `- ${item.name}: ${item.observation}`
+  )
   .join("\n")}
 
 EVIDENCE ALIGNMENT: ${assessment.score}/100
@@ -748,7 +889,11 @@ BEARISH OBSERVATIONS: ${assessment.down}
 
 RECENT RANGE HIGH: ${fmt(assessment.high)}
 RECENT RANGE LOW: ${fmt(assessment.low)}
-APPROXIMATE POC: ${assessment.poc ? fmt(assessment.poc) : "N/A"}
+APPROXIMATE POC: ${
+        assessment.poc
+          ? fmt(assessment.poc)
+          : "N/A"
+      }
 
 LIMITATIONS
 This is a descriptive educational assessment based on public spot market data.
@@ -804,7 +949,9 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
       const price = Number(message.price);
 
-      if (!Number.isFinite(price) || !candles.length) return;
+      if (!Number.isFinite(price) || !candles.length) {
+        return;
+      }
 
       const time = Math.floor(
         new Date(message.time).getTime() / 1000
@@ -812,7 +959,9 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
       if (!Number.isFinite(time)) return;
 
-      const bucket = Math.floor(time / granularity) * granularity;
+      const bucket =
+        Math.floor(time / granularity) * granularity;
+
       const last = candles[candles.length - 1];
 
       if (bucket < last.time) return;
@@ -904,7 +1053,10 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
           "Live feed disconnected. Historical data remains available."
         );
 
-        setText("systemStatus", "LIVE FEED DISCONNECTED");
+        setText(
+          "systemStatus",
+          "LIVE FEED DISCONNECTED"
+        );
       }
     };
   }
@@ -940,13 +1092,19 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
     const limit = Math.min(
       300,
-      Math.max(50, Number(limitSelect.value) || 300)
+      Math.max(
+        50,
+        Number(limitSelect.value) || 300
+      )
     );
 
     startButton.disabled = true;
+
     stopLive();
 
-    status(`Retrieving ${product} historical candles...`);
+    status(
+      `Retrieving ${product} historical candles...`
+    );
 
     dashboard.hidden = false;
 
@@ -964,37 +1122,73 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       const assessment = analyse(data);
 
       setText("marketSymbol", product);
-      setText("marketPrice", fmt(data[data.length - 1].close));
-      setText("priceChange", "Historical close");
-      setText("chartTimeframe", timeframe.toUpperCase());
-      setText("systemStatus", "HISTORICAL DATA LOADED");
 
-      renderAssessment(assessment, product, timeframe);
+      setText(
+        "marketPrice",
+        fmt(data[data.length - 1].close)
+      );
+
+      setText("priceChange", "Historical close");
+      setText(
+        "chartTimeframe",
+        timeframe.toUpperCase()
+      );
+
+      setText(
+        "systemStatus",
+        "HISTORICAL DATA LOADED"
+      );
+
+      renderAssessment(
+        assessment,
+        product,
+        timeframe
+      );
 
       lastPrice = null;
 
-      connectLive(product, intervals[timeframe]);
+      connectLive(
+        product,
+        intervals[timeframe]
+      );
     } catch (error) {
-      status(`Research unavailable: ${error.message}`);
-      setText("systemStatus", "DATA SOURCE UNAVAILABLE");
+      status(
+        `Research unavailable: ${error.message}`
+      );
+
+      setText(
+        "systemStatus",
+        "DATA SOURCE UNAVAILABLE"
+      );
+
       console.error(error);
     } finally {
       startButton.disabled = false;
     }
   }
 
-  assetInput.addEventListener("input", searchAssets);
+  assetInput.addEventListener(
+    "input",
+    searchAssets
+  );
 
-  $("clearSearch").addEventListener("click", () => {
-    assetInput.value = "";
-    selectedProduct = "";
-    closeSuggestions();
-    assetInput.focus();
-    status("Enter an asset name or symbol.");
-  });
+  const clearButton = $("clearSearch");
+
+  if (clearButton) {
+    clearButton.addEventListener("click", () => {
+      assetInput.value = "";
+      selectedProduct = "";
+
+      closeSuggestions();
+      assetInput.focus();
+
+      status("Enter an asset name or symbol.");
+    });
+  }
 
   assetClass.addEventListener("change", () => {
     selectedProduct = "";
+
     closeSuggestions();
     stopLive();
 
@@ -1007,6 +1201,7 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
   marketType.addEventListener("change", () => {
     selectedProduct = "";
+
     closeSuggestions();
     stopLive();
 
@@ -1027,12 +1222,16 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     }
   });
 
-  startButton.addEventListener("click", runResearch);
+  startButton.addEventListener(
+    "click",
+    runResearch
+  );
 
   loadProducts()
     .then(list => {
       const btc = list.find(
-        product => getProductId(product) === "BTC-USD"
+        product =>
+          getProductId(product) === "BTC-USD"
       );
 
       if (btc) {
@@ -1051,11 +1250,22 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       setText("systemStatus", "SYSTEM READY");
     })
     .catch(error => {
-      status(`Asset list unavailable: ${error.message}`);
-      setText("systemStatus", "DATA SOURCE UNAVAILABLE");
+      status(
+        `Asset list unavailable: ${error.message}`
+      );
+
+      setText(
+        "systemStatus",
+        "DATA SOURCE UNAVAILABLE"
+      );
     });
 
-  window.addEventListener("beforeunload", stopLive);
+  window.addEventListener(
+    "beforeunload",
+    stopLive
+  );
 
-  console.log("NEXUS AI research engine initialized.");
+  console.log(
+    "NEXUS AI research engine initialized."
+  );
 });
