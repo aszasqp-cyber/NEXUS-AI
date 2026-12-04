@@ -32,19 +32,26 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   const providers = {
-    coinbase: {
-      name: "COINBASE EXCHANGE"
-    },
-    kraken: {
-      name: "KRAKEN"
-    }
+    coinbase: { name: "COINBASE EXCHANGE" },
+    kraken: { name: "KRAKEN" }
+  };
+
+  // Each provider has its own independent asset cache.
+  const productsCache = {
+    coinbase: null,
+    kraken: null
+  };
+
+  const productsPromises = {
+    coinbase: null,
+    kraken: null
   };
 
   let products = [];
-  let productsPromise = null;
   let selectedProduct = "";
   let searchSequence = 0;
   let providerSequence = 0;
+  let researchSequence = 0;
 
   let priceChart = null;
   let volumeChart = null;
@@ -78,8 +85,8 @@ document.addEventListener("DOMContentLoaded", () => {
     return exchangeSelect.value;
   }
 
-  function providerName() {
-    return providers[currentProvider()]?.name || "UNKNOWN";
+  function providerName(provider = currentProvider()) {
+    return providers[provider]?.name || "UNKNOWN";
   }
 
   function updateProviderLabel() {
@@ -107,12 +114,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function getProductId(product) {
-    return cleanField(product.product_id) || "";
+    return cleanField(product?.product_id);
   }
 
   function getSymbol(product) {
     return (
-      cleanField(product.base_currency) ||
+      cleanField(product?.base_currency) ||
       getProductId(product).split(/[-/]/)[0] ||
       "Unknown"
     );
@@ -120,18 +127,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function getProductName(product) {
     return (
-      cleanField(product.display_name) ||
-      cleanField(product.name) ||
+      cleanField(product?.display_name) ||
+      cleanField(product?.name) ||
       getSymbol(product)
     );
   }
 
   function normalizeKrakenSymbol(value) {
     const symbol = cleanField(value).toUpperCase();
-
-    if (symbol === "XBT") return "BTC";
-
-    return symbol;
+    return symbol === "XBT" ? "BTC" : symbol;
   }
 
   function stopLive() {
@@ -154,9 +158,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const response = await fetch(
       "https://api.exchange.coinbase.com/products",
       {
-        headers: {
-          Accept: "application/json"
-        }
+        headers: { Accept: "application/json" }
       }
     );
 
@@ -192,9 +194,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const response = await fetch(
       "https://api.kraken.com/0/public/AssetPairs",
       {
-        headers: {
-          Accept: "application/json"
-        }
+        headers: { Accept: "application/json" }
       }
     );
 
@@ -230,10 +230,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (quote !== "USD") return null;
 
-        if (
-          pair.status &&
-          pair.status !== "online"
-        ) {
+        if (pair.status && pair.status !== "online") {
           return null;
         }
 
@@ -254,42 +251,85 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function loadProducts(force = false) {
-    if (force) {
-      products = [];
-      productsPromise = null;
+    const provider = currentProvider();
+
+    if (!providers[provider]) {
+      throw new Error("Unsupported data provider.");
     }
 
-    if (products.length) return products;
-    if (productsPromise) return productsPromise;
+    if (force) {
+      productsCache[provider] = null;
+      productsPromises[provider] = null;
+    }
 
-    const provider = currentProvider();
-    const sequence = providerSequence;
+    if (productsCache[provider]) {
+      return productsCache[provider];
+    }
 
-    productsPromise = (async () => {
+    if (productsPromises[provider]) {
+      return productsPromises[provider];
+    }
+
+    const request = (async () => {
       let result;
 
       if (provider === "coinbase") {
         result = await loadCoinbaseProducts();
       } else if (provider === "kraken") {
         result = await loadKrakenProducts();
-      } else {
-        throw new Error("Unsupported data provider.");
       }
 
-      if (sequence !== providerSequence) {
-        return [];
-      }
+      // Save only in this provider's own cache.
+      productsCache[provider] = result;
 
-      products = result;
-
-      return products;
+      return result;
     })();
 
+    productsPromises[provider] = request;
+
     try {
-      return await productsPromise;
+      return await request;
     } finally {
-      productsPromise = null;
+      // An older request must not clear a newer request.
+      if (productsPromises[provider] === request) {
+        productsPromises[provider] = null;
+      }
     }
+  }
+
+  function selectDefaultAsset(list, provider, sequence) {
+    if (
+      provider !== currentProvider() ||
+      sequence !== providerSequence
+    ) {
+      return false;
+    }
+
+    products = list;
+
+    const btc = list.find(product => {
+      const id = getProductId(product);
+
+      return id === "BTC-USD" || id === "BTC/USD";
+    });
+
+    if (btc) {
+      selectedProduct = getProductId(btc);
+      assetInput.value = getSymbol(btc);
+
+      status(
+        `${list.length} ${providerName(provider)} USD Spot assets loaded. BTC is selected. You can search another asset.`
+      );
+    } else {
+      selectedProduct = "";
+      assetInput.value = "";
+
+      status(
+        `${list.length} ${providerName(provider)} USD Spot assets loaded. Search for an asset.`
+      );
+    }
+
+    return true;
   }
 
   function renderSuggestions(items, emptyMessage) {
@@ -335,6 +375,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function searchAssets() {
     const sequence = ++searchSequence;
+    const provider = currentProvider();
+    const providerAtStart = providerSequence;
 
     selectedProduct = "";
 
@@ -355,12 +397,20 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    status(`Searching ${providerName()} USD Spot assets...`);
+    status(`Searching ${providerName(provider)} USD Spot assets...`);
 
     try {
       const list = await loadProducts();
 
-      if (sequence !== searchSequence) return;
+      if (
+        sequence !== searchSequence ||
+        provider !== currentProvider() ||
+        providerAtStart !== providerSequence
+      ) {
+        return;
+      }
+
+      products = list;
 
       const matches = list.filter(product => {
         const symbol = getSymbol(product).toLowerCase();
@@ -377,10 +427,15 @@ document.addEventListener("DOMContentLoaded", () => {
       renderSuggestions(matches, "No matching assets found.");
 
       status(
-        `${matches.length} matching ${providerName()} Spot assets found.`
+        `${matches.length} matching ${providerName(provider)} Spot assets found.`
       );
     } catch (error) {
-      if (sequence !== searchSequence) return;
+      if (
+        sequence !== searchSequence ||
+        provider !== currentProvider()
+      ) {
+        return;
+      }
 
       closeSuggestions();
       status(`Asset search unavailable: ${error.message}`);
@@ -399,7 +454,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const productId = option.dataset.productId;
 
-    const product = products.find(
+    const providerProducts = productsCache[currentProvider()] || [];
+
+    const product = providerProducts.find(
       item => getProductId(item) === productId
     );
 
@@ -408,6 +465,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    products = providerProducts;
     selectedProduct = productId;
     assetInput.value = getSymbol(product);
 
@@ -419,12 +477,12 @@ document.addEventListener("DOMContentLoaded", () => {
     );
   });
 
-  async function fetchCoinbaseCandles(
-    product,
-    timeframe,
-    limit
-  ) {
+  async function fetchCoinbaseCandles(product, timeframe, limit) {
     const granularity = intervals[timeframe];
+
+    if (!granularity) {
+      throw new Error("Unsupported Coinbase timeframe.");
+    }
 
     const url = new URL(
       `https://api.exchange.coinbase.com/products/${encodeURIComponent(
@@ -432,15 +490,10 @@ document.addEventListener("DOMContentLoaded", () => {
       )}/candles`
     );
 
-    url.searchParams.set(
-      "granularity",
-      String(granularity)
-    );
+    url.searchParams.set("granularity", String(granularity));
 
     const response = await fetch(url, {
-      headers: {
-        Accept: "application/json"
-      }
+      headers: { Accept: "application/json" }
     });
 
     if (!response.ok) {
@@ -471,11 +524,7 @@ document.addEventListener("DOMContentLoaded", () => {
       );
   }
 
-  async function fetchKrakenCandles(
-    product,
-    timeframe,
-    limit
-  ) {
+  async function fetchKrakenCandles(product, timeframe, limit) {
     const intervalMap = {
       "15m": 15,
       "1h": 60,
@@ -496,9 +545,7 @@ document.addEventListener("DOMContentLoaded", () => {
     url.searchParams.set("interval", String(interval));
 
     const response = await fetch(url, {
-      headers: {
-        Accept: "application/json"
-      }
+      headers: { Accept: "application/json" }
     });
 
     if (!response.ok) {
@@ -525,9 +572,7 @@ document.addEventListener("DOMContentLoaded", () => {
       throw new Error("Kraken returned no candle data.");
     }
 
-    const rows = raw.result[pairKey];
-
-    return rows
+    return raw.result[pairKey]
       .slice(-Math.min(limit, 300))
       .map(row => ({
         time: Number(row[0]),
@@ -542,16 +587,21 @@ document.addEventListener("DOMContentLoaded", () => {
       );
   }
 
-  async function fetchCandles(product, timeframe, limit) {
+  async function fetchCandles(
+    product,
+    timeframe,
+    limit,
+    provider
+  ) {
     let data;
 
-    if (currentProvider() === "coinbase") {
+    if (provider === "coinbase") {
       data = await fetchCoinbaseCandles(
         product,
         timeframe,
         limit
       );
-    } else if (currentProvider() === "kraken") {
+    } else if (provider === "kraken") {
       data = await fetchKrakenCandles(
         product,
         timeframe,
@@ -576,9 +626,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const multiplier = 2 / (period + 1);
 
     let value =
-      values
-        .slice(0, period)
-        .reduce((a, b) => a + b, 0) / period;
+      values.slice(0, period).reduce((a, b) => a + b, 0) /
+      period;
 
     for (let i = period; i < values.length; i++) {
       value =
@@ -621,10 +670,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (averageLoss === 0) return 100;
 
-    return (
-      100 -
-      100 / (1 + averageGain / averageLoss)
-    );
+    return 100 - 100 / (1 + averageGain / averageLoss);
   }
 
   function macd(values) {
@@ -783,21 +829,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const rows = [...buckets.entries()];
 
     const pocRow = rows.reduce(
-      (best, row) =>
-        row[1] > best[1] ? row : best,
+      (best, row) => row[1] > best[1] ? row : best,
       rows[0]
     );
 
     const topRows = [...rows]
       .sort((a, b) => b[1] - a[1])
-      .slice(
-        0,
-        Math.max(1, Math.ceil(rows.length * 0.3))
-      );
+      .slice(0, Math.max(1, Math.ceil(rows.length * 0.3)));
 
-    const prices = topRows.map(
-      row => Number(row[0])
-    );
+    const prices = topRows.map(row => Number(row[0]));
 
     return {
       e20,
@@ -943,8 +983,7 @@ document.addEventListener("DOMContentLoaded", () => {
         window._nexusResizeObserver.disconnect();
       }
 
-      window._nexusResizeObserver =
-        new ResizeObserver(resize);
+      window._nexusResizeObserver = new ResizeObserver(resize);
 
       window._nexusResizeObserver.observe(priceContainer);
       window._nexusResizeObserver.observe(volumeContainer);
@@ -991,8 +1030,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     setText(
       "emaResult",
-      assessment.e20 === null ||
-      assessment.e50 === null
+      assessment.e20 === null || assessment.e50 === null
         ? "N/A"
         : assessment.e20 > assessment.e50
           ? "Bullish"
@@ -1053,13 +1091,11 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
 
-    const provider = providerName();
-
     setText(
       "researchReport",
       `ASSET: ${getProductId(product)}
 MARKET: CRYPTO SPOT
-DATA PROVIDER: ${provider}
+DATA PROVIDER: ${providerName()}
 TIMEFRAME: ${timeframe}
 HISTORICAL CANDLES: ${candles.length}
 
@@ -1085,10 +1121,19 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     );
   }
 
-  function updateLiveCandle(price, volume, time, granularity) {
-    if (!candles.length) return;
+  function currentProductObject() {
+    const providerProducts = productsCache[currentProvider()] || [];
 
+    return providerProducts.find(
+      product => getProductId(product) === selectedProduct
+    );
+  }
+
+  function updateLiveCandle(price, volume, time, granularity) {
     if (
+      !candles.length ||
+      !candleSeries ||
+      !volumeSeries ||
       !Number.isFinite(price) ||
       !Number.isFinite(time)
     ) {
@@ -1156,9 +1201,7 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     if (lastPrice !== null) {
       setText(
         "priceChange",
-        price >= lastPrice
-          ? "Price update ↑"
-          : "Price update ↓"
+        price >= lastPrice ? "Price update ↑" : "Price update ↓"
       );
     }
 
@@ -1166,17 +1209,15 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
     setText("systemStatus", "LIVE DATA STREAM");
 
-    renderAssessment(
-      analyse(candles),
-      currentProductObject(),
-      timeframeSelect.value
-    );
-  }
+    const product = currentProductObject();
 
-  function currentProductObject() {
-    return products.find(
-      product => getProductId(product) === selectedProduct
-    );
+    if (product) {
+      renderAssessment(
+        analyse(candles),
+        product,
+        timeframeSelect.value
+      );
+    }
   }
 
   function connectCoinbase(product, granularity) {
@@ -1189,20 +1230,21 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     liveSocket = socket;
 
     socket.onopen = () => {
+      if (liveSocket !== socket) return;
+
       socket.send(JSON.stringify({
         type: "subscribe",
         product_ids: [productId],
         channels: ["ticker"]
       }));
 
-      status(
-        `Live Coinbase feed connected for ${productId}.`
-      );
-
+      status(`Live Coinbase feed connected for ${productId}.`);
       setText("systemStatus", "LIVE FEED CONNECTED");
     };
 
     socket.onmessage = event => {
+      if (liveSocket !== socket) return;
+
       let message;
 
       try {
@@ -1225,15 +1267,12 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
       const volume = Number(message.last_size) || 0;
 
-      updateLiveCandle(
-        price,
-        volume,
-        time,
-        granularity
-      );
+      updateLiveCandle(price, volume, time, granularity);
     };
 
     socket.onerror = () => {
+      if (liveSocket !== socket) return;
+
       status(
         "Coinbase live feed error. Historical data remains available."
       );
@@ -1244,29 +1283,23 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     socket.onclose = () => {
       if (liveSocket === socket) {
         status("Coinbase live feed disconnected.");
-
-        setText(
-          "systemStatus",
-          "LIVE FEED DISCONNECTED"
-        );
+        setText("systemStatus", "LIVE FEED DISCONNECTED");
       }
     };
   }
 
   function connectKraken(product, granularity) {
-    const socket = new WebSocket(
-      "wss://ws.kraken.com/"
-    );
+    const socket = new WebSocket("wss://ws.kraken.com/");
 
     liveSocket = socket;
 
     socket.onopen = () => {
+      if (liveSocket !== socket) return;
+
       socket.send(JSON.stringify({
         event: "subscribe",
         pair: [product.wsname],
-        subscription: {
-          name: "trade"
-        }
+        subscription: { name: "trade" }
       }));
 
       status(
@@ -1277,6 +1310,8 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     };
 
     socket.onmessage = event => {
+      if (liveSocket !== socket) return;
+
       let message;
 
       try {
@@ -1299,16 +1334,13 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
         const volume = Number(trade[1]);
         const time = Math.floor(Number(trade[2]));
 
-        updateLiveCandle(
-          price,
-          volume,
-          time,
-          granularity
-        );
+        updateLiveCandle(price, volume, time, granularity);
       });
     };
 
     socket.onerror = () => {
+      if (liveSocket !== socket) return;
+
       status(
         "Kraken live feed error. Historical data remains available."
       );
@@ -1319,26 +1351,22 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     socket.onclose = () => {
       if (liveSocket === socket) {
         status("Kraken live feed disconnected.");
-
-        setText(
-          "systemStatus",
-          "LIVE FEED DISCONNECTED"
-        );
+        setText("systemStatus", "LIVE FEED DISCONNECTED");
       }
     };
   }
 
-  function connectLive(product, granularity) {
+  function connectLive(product, granularity, provider) {
     stopLive();
 
     status(
-      `Historical candles loaded. Connecting ${providerName()} live feed...`
+      `Historical candles loaded. Connecting ${providerName(provider)} live feed...`
     );
 
     try {
-      if (currentProvider() === "coinbase") {
+      if (provider === "coinbase") {
         connectCoinbase(product, granularity);
-      } else if (currentProvider() === "kraken") {
+      } else if (provider === "kraken") {
         connectKraken(product, granularity);
       } else {
         throw new Error("Unsupported live provider.");
@@ -1372,7 +1400,13 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       return;
     }
 
-    const product = products.find(
+    const providerAtStart = currentProvider();
+    const sequenceAtStart = providerSequence;
+    const thisResearch = ++researchSequence;
+
+    const providerProducts = productsCache[providerAtStart] || [];
+
+    const product = providerProducts.find(
       item => getProductId(item) === selectedProduct
     );
 
@@ -1381,8 +1415,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       return;
     }
 
-    const providerAtStart = currentProvider();
-    const sequenceAtStart = providerSequence;
     const productId = getProductId(product);
     const timeframe = timeframeSelect.value || "15m";
 
@@ -1402,16 +1434,20 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       const data = await fetchCandles(
         product,
         timeframe,
-        limit
+        limit,
+        providerAtStart
       );
 
       if (
         providerAtStart !== currentProvider() ||
         sequenceAtStart !== providerSequence ||
+        thisResearch !== researchSequence ||
         productId !== selectedProduct
       ) {
         return;
       }
+
+      products = providerProducts;
 
       renderCharts(data);
 
@@ -1425,76 +1461,92 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       setText("chartTimeframe", timeframe.toUpperCase());
       setText("systemStatus", "HISTORICAL DATA LOADED");
 
-      renderAssessment(
-        assessment,
-        product,
-        timeframe
-      );
+      renderAssessment(assessment, product, timeframe);
 
       lastPrice = null;
 
       connectLive(
         product,
-        intervals[timeframe]
+        intervals[timeframe],
+        providerAtStart
       );
     } catch (error) {
-      status(`Research unavailable: ${error.message}`);
+      if (
+        providerAtStart !== currentProvider() ||
+        thisResearch !== researchSequence
+      ) {
+        return;
+      }
 
-      setText(
-        "systemStatus",
-        "DATA SOURCE UNAVAILABLE"
-      );
+      status(`Research unavailable: ${error.message}`);
+      setText("systemStatus", "DATA SOURCE UNAVAILABLE");
 
       console.error(error);
     } finally {
-      startButton.disabled = false;
+      if (thisResearch === researchSequence) {
+        startButton.disabled = false;
+      }
     }
   }
 
   async function changeProvider() {
-    ++providerSequence;
+    const provider = currentProvider();
+    const sequence = ++providerSequence;
+
     ++searchSequence;
+    ++researchSequence;
 
     selectedProduct = "";
     products = [];
-    productsPromise = null;
 
     stopLive();
     closeSuggestions();
 
     lastPrice = null;
+    candles = [];
 
     updateProviderLabel();
 
+    dashboard.hidden = true;
     assetInput.value = "";
+
+    startButton.disabled = false;
 
     setText("systemStatus", "LOADING DATA PROVIDER");
 
-    if (
-      !providers[currentProvider()] ||
-      (currentProvider() !== "coinbase" &&
-       currentProvider() !== "kraken")
-    ) {
+    if (!providers[provider]) {
       status("This data provider is not connected.");
       setText("systemStatus", "PROVIDER UNAVAILABLE");
       return;
     }
 
-    status(`Loading ${providerName()} USD Spot assets...`);
+    status(`Loading ${providerName(provider)} USD Spot assets...`);
 
     try {
       const list = await loadProducts();
+
+      if (
+        provider !== currentProvider() ||
+        sequence !== providerSequence
+      ) {
+        return;
+      }
 
       if (!list.length) {
         throw new Error("No supported USD Spot assets found.");
       }
 
-      status(
-        `${list.length} ${providerName()} USD Spot assets loaded. Search for an asset.`
-      );
+      selectDefaultAsset(list, provider, sequence);
 
       setText("systemStatus", "SYSTEM READY");
     } catch (error) {
+      if (
+        provider !== currentProvider() ||
+        sequence !== providerSequence
+      ) {
+        return;
+      }
+
       status(`Provider unavailable: ${error.message}`);
       setText("systemStatus", "DATA SOURCE UNAVAILABLE");
     }
@@ -1509,6 +1561,8 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       assetInput.value = "";
       selectedProduct = "";
 
+      ++searchSequence;
+
       closeSuggestions();
       assetInput.focus();
 
@@ -1516,13 +1570,13 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
     });
   }
 
-  exchangeSelect.addEventListener(
-    "change",
-    changeProvider
-  );
+  exchangeSelect.addEventListener("change", changeProvider);
 
   assetClass.addEventListener("change", () => {
     selectedProduct = "";
+
+    ++searchSequence;
+    ++researchSequence;
 
     closeSuggestions();
     stopLive();
@@ -1536,6 +1590,9 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
   marketType.addEventListener("change", () => {
     selectedProduct = "";
+
+    ++searchSequence;
+    ++researchSequence;
 
     closeSuggestions();
     stopLive();
@@ -1561,39 +1618,40 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
 
   updateProviderLabel();
 
+  const initialProvider = currentProvider();
+  const initialSequence = providerSequence;
+
   loadProducts()
     .then(list => {
-      const btc = list.find(
-        product =>
-          getProductId(product) === "BTC-USD" ||
-          getProductId(product) === "BTC/USD"
+      selectDefaultAsset(
+        list,
+        initialProvider,
+        initialSequence
       );
 
-      if (btc) {
-        selectedProduct = getProductId(btc);
-        assetInput.value = getSymbol(btc);
-
-        status(
-          `${list.length} ${providerName()} USD Spot assets loaded. BTC is selected. You can search another asset.`
-        );
-      } else {
-        status(
-          `${list.length} ${providerName()} USD Spot assets loaded. Search for an asset.`
-        );
+      if (
+        initialProvider === currentProvider() &&
+        initialSequence === providerSequence
+      ) {
+        setText("systemStatus", "SYSTEM READY");
       }
-
-      setText("systemStatus", "SYSTEM READY");
     })
     .catch(error => {
+      if (
+        initialProvider !== currentProvider() ||
+        initialSequence !== providerSequence
+      ) {
+        return;
+      }
+
       status(`Asset list unavailable: ${error.message}`);
 
-      setText(
-        "systemStatus",
-        "DATA SOURCE UNAVAILABLE"
-      );
+      setText("systemStatus", "DATA SOURCE UNAVAILABLE");
     });
 
   window.addEventListener("beforeunload", stopLive);
 
-  console.log("NEXUS AI multi-provider research engine initialized.");
+  console.log(
+    "NEXUS AI multi-provider research engine initialized."
+  );
 });
