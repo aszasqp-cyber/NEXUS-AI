@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app" id="app">
+  <div class="app">
 
     <header class="topbar">
       <div class="brand">
@@ -20,28 +20,111 @@
           <p>MARKET INTELLIGENCE</p>
         </div>
       </div>
+      <span class="version">RESEARCH PLATFORM / 1.1</span>
     </header>
 
     <main>
       <section class="welcome">
-        <p class="eyebrow" id="eyebrow">INTELLIGENCE SYSTEM / 01</p>
-        <h2 id="welcomeTitle">See Beyond The Market.</h2>
-        <p id="welcomeText">
-          A research workspace for understanding market structure, liquidity and volume behavior.
-        </p>
+        <p class="eyebrow">INTELLIGENCE SYSTEM / 01</p>
+        <h2>See Beyond The Market.</h2>
+        <p>A research workspace for understanding market structure, liquidity and volume behavior.</p>
       </section>
 
       <section class="status-panel">
         <div>
           <span class="status-dot"></span>
-          <span id="systemStatus">SYSTEM INITIALIZED</span>
+          <span>SYSTEM INITIALIZED</span>
         </div>
-        <span class="version">VERSION 1.0</span>
+        <span class="version">RESEARCH MODE</span>
+      </section>
+
+      <section class="workspace">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">MODULE / 01</p>
+            <h2>Market Structure</h2>
+            <p class="muted">Explore and document market structure concepts.</p>
+          </div>
+          <span class="module-tag">STRUCTURE ENGINE</span>
+        </div>
+
+        <div class="input-panel">
+          <h3>RESEARCH SETTINGS</h3>
+
+          <div class="form-grid">
+            <label>
+              Asset Symbol
+              <input id="assetSymbol" type="text" placeholder="Example: BTCUSDT">
+            </label>
+
+            <label>
+              Timeframe
+              <select id="timeframe">
+                <option value="5m">5 Minutes</option>
+                <option value="15m" selected>15 Minutes</option>
+                <option value="1h">1 Hour</option>
+                <option value="4h">4 Hours</option>
+                <option value="1d">1 Day</option>
+                <option value="1w">1 Week</option>
+              </select>
+            </label>
+          </div>
+
+          <button id="startResearch" class="primary-btn">
+            START RESEARCH
+          </button>
+
+          <p id="researchStatus" class="feedback" aria-live="polite">
+            Enter an asset symbol and select a timeframe to begin.
+          </p>
+        </div>
+
+        <div class="concept-grid">
+          <article class="concept-card">
+            <span>01 / TREND</span>
+            <h3>Market Trend</h3>
+            <p>Study directional movement and structural progression.</p>
+          </article>
+
+          <article class="concept-card">
+            <span>02 / SWINGS</span>
+            <h3>HH / HL</h3>
+            <p>Higher Highs and Higher Lows in market structure.</p>
+          </article>
+
+          <article class="concept-card">
+            <span>03 / SWINGS</span>
+            <h3>LH / LL</h3>
+            <p>Lower Highs and Lower Lows in market structure.</p>
+          </article>
+
+          <article class="concept-card">
+            <span>04 / BREAK</span>
+            <h3>BOS</h3>
+            <p>Break of Structure and structural continuation.</p>
+          </article>
+
+          <article class="concept-card">
+            <span>05 / CHANGE</span>
+            <h3>CHOCH</h3>
+            <p>Change of Character and possible structural transition.</p>
+          </article>
+
+          <article class="concept-card">
+            <span>06 / LEVELS</span>
+            <h3>Swing Points</h3>
+            <p>Study important swing highs and swing lows.</p>
+          </article>
+        </div>
+
+        <div class="notice">
+          <strong>Research Mode</strong>
+          <p>This module is an educational research workspace. It does not provide live trading signals or automated trade execution.</p>
+        </div>
       </section>
 
       <section class="section">
-        <h3 id="modulesTitle">INTELLIGENCE MODULES</h3>
-
+        <h3>INTELLIGENCE MODULES</h3>
         <div class="modules">
           <article class="module">
             <span>01 /</span>
@@ -67,13 +150,6 @@
             <p>Comparative timeframe research.</p>
           </article>
         </div>
-      </section>
-
-      <section class="notice">
-        <strong id="noticeTitle">Research Mode</strong>
-        <p id="noticeText">
-          No live trading signals. Analysis and historical research only.
-        </p>
       </section>
     </main>
 
