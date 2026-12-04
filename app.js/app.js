@@ -5,27 +5,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const $ = (id) => document.getElementById(id);
 
   const assetInput = $("assetSymbol");
+  const assetClass = $("assetClass");
+  const marketType = $("marketType");
   const timeframeSelect = $("timeframe");
   const limitSelect = $("candleLimit");
   const button = $("startResearch");
   const status = $("researchStatus");
   const dashboard = $("marketDashboard");
+  const suggestions = $("assetSuggestions");
 
   let priceChart = null;
   let volumeChart = null;
-
-  const products = {
-    BTC: "BTC-USD",
-    ETH: "ETH-USD",
-    SOL: "SOL-USD",
-    XRP: "XRP-USD",
-    ADA: "ADA-USD",
-    DOGE: "DOGE-USD",
-    LTC: "LTC-USD",
-    AVAX: "AVAX-USD",
-    LINK: "LINK-USD",
-    DOT: "DOT-USD"
-  };
+  let availableProducts = [];
+  let selectedProduct = "BTC-USD";
 
   const intervals = {
     "15m": 900,
@@ -38,16 +30,153 @@ document.addEventListener("DOMContentLoaded", () => {
     if (element) element.textContent = value;
   }
 
-  function getProduct(symbol) {
-    const clean = symbol.trim().toUpperCase().replace(/USDT$/, "").replace(/USD$/, "");
-    return products[clean] || `${clean}-USD`;
+  function setStatus(message) {
+    if (status) status.textContent = message;
+  }
+
+  function hideSuggestions() {
+    if (suggestions) suggestions.innerHTML = "";
+  }
+
+  function showSuggestions(items) {
+    if (!suggestions) return;
+
+    suggestions.innerHTML = "";
+
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "suggestion-item";
+      empty.textContent = "No matching assets found.";
+      suggestions.appendChild(empty);
+      return;
+    }
+
+    items.slice(0, 12).forEach((product) => {
+      const item = document.createElement("button");
+
+      item.type = "button";
+      item.className = "suggestion-item";
+
+      const name = document.createElement("strong");
+      name.textContent = product.base_currency;
+
+      const detail = document.createElement("span");
+      detail.textContent =
+        `${product.display_name || product.base_currency} · ${product.product_id}`;
+
+      item.appendChild(name);
+      item.appendChild(detail);
+
+      item.addEventListener("click", () => {
+        selectedProduct = product.product_id;
+        assetInput.value = product.base_currency;
+        hideSuggestions();
+        setStatus(`Selected ${product.product_id}. Press START RESEARCH.`);
+      });
+
+      suggestions.appendChild(item);
+    });
+  }
+
+  async function loadProducts() {
+    if (availableProducts.length) return availableProducts;
+
+    setStatus("Loading available Coinbase assets...");
+
+    const response = await fetch(
+      "https://api.exchange.coinbase.com/products",
+      { headers: { Accept: "application/json" } }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Asset list unavailable: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    availableProducts = data.filter((product) =>
+      product.quote_currency === "USD" &&
+      product.status === "online" &&
+      product.trading_disabled !== true
+    );
+
+    availableProducts.sort((a, b) =>
+      a.base_currency.localeCompare(b.base_currency)
+    );
+
+    return availableProducts;
+  }
+
+  async function searchAssets() {
+    const query = assetInput.value.trim().toLowerCase();
+
+    if (assetClass.value !== "crypto" || marketType.value !== "spot") {
+      hideSuggestions();
+      setStatus(
+        "This market is not connected to the current data provider."
+      );
+      return;
+    }
+
+    if (!query) {
+      hideSuggestions();
+      return;
+    }
+
+    try {
+      const products = await loadProducts();
+
+      const matches = products.filter((product) => {
+        const symbol = product.base_currency.toLowerCase();
+        const name = (product.display_name || "").toLowerCase();
+        const pair = product.product_id.toLowerCase();
+
+        return (
+          symbol.includes(query) ||
+          name.includes(query) ||
+          pair.includes(query)
+        );
+      });
+
+      showSuggestions(matches);
+      setStatus(`${matches.length} matching assets found.`);
+    } catch (error) {
+      hideSuggestions();
+      setStatus(`Asset search unavailable: ${error.message}`);
+    }
+  }
+
+  function updateMarketOptions() {
+    hideSuggestions();
+
+    const isCrypto = assetClass.value === "crypto";
+
+    if (!isCrypto) {
+      setStatus(
+        "Stocks are not connected yet. A stock market data provider is required."
+      );
+      return;
+    }
+
+    if (marketType.value === "futures") {
+      setStatus(
+        "Crypto futures data is not connected yet. No spot data will be substituted."
+      );
+      return;
+    }
+
+    setStatus("Crypto Spot selected. Search available Coinbase assets.");
   }
 
   async function fetchCandles(product, interval, limit) {
     const granularity = intervals[interval];
 
+    if (!granularity) {
+      throw new Error("Unsupported timeframe.");
+    }
+
     const url = new URL(
-      `https://api.exchange.coinbase.com/products/${product}/candles`
+      `https://api.exchange.coinbase.com/products/${encodeURIComponent(product)}/candles`
     );
 
     url.searchParams.set("granularity", granularity);
@@ -57,7 +186,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     if (!response.ok) {
-      throw new Error(`Coinbase error: ${response.status}`);
+      throw new Error(`Coinbase candle error: ${response.status}`);
     }
 
     const data = await response.json();
@@ -66,7 +195,7 @@ document.addEventListener("DOMContentLoaded", () => {
       throw new Error("No candle data returned for this asset.");
     }
 
-    return data.slice(0, limit).reverse().map((candle) => ({
+    return data.slice(0, Math.min(limit, 300)).reverse().map((candle) => ({
       time: candle[0],
       low: candle[1],
       high: candle[2],
@@ -88,14 +217,18 @@ document.addEventListener("DOMContentLoaded", () => {
         current.high > candles[i - 2].high &&
         current.high > candles[i + 1].high &&
         current.high > candles[i + 2].high
-      ) highs.push({ index: i, price: current.high });
+      ) {
+        highs.push({ index: i, price: current.high });
+      }
 
       if (
         current.low < candles[i - 1].low &&
         current.low < candles[i - 2].low &&
         current.low < candles[i + 1].low &&
         current.low < candles[i + 2].low
-      ) lows.push({ index: i, price: current.low });
+      ) {
+        lows.push({ index: i, price: current.low });
+      }
     }
 
     const last = candles[candles.length - 1];
@@ -112,10 +245,13 @@ document.addEventListener("DOMContentLoaded", () => {
     let choch = "Not detected";
 
     if (lastHigh && previousHigh && lastLow && previousLow) {
-      const bullish = lastHigh.price > previousHigh.price &&
-                      lastLow.price > previousLow.price;
-      const bearish = lastHigh.price < previousHigh.price &&
-                      lastLow.price < previousLow.price;
+      const bullish =
+        lastHigh.price > previousHigh.price &&
+        lastLow.price > previousLow.price;
+
+      const bearish =
+        lastHigh.price < previousHigh.price &&
+        lastLow.price < previousLow.price;
 
       if (bullish) {
         trend = "Bullish structure";
@@ -128,12 +264,23 @@ document.addEventListener("DOMContentLoaded", () => {
         swing = "Mixed swings";
       }
 
-      if (last.close > previousHigh.price) bos = "Possible bullish BOS";
-      if (last.close < previousLow.price) bos = "Possible bearish BOS";
+      if (last.close > previousHigh.price) {
+        bos = "Possible bullish BOS";
+      }
 
-      if (previous.close < previousLow.price && last.close > previousLow.price) {
+      if (last.close < previousLow.price) {
+        bos = "Possible bearish BOS";
+      }
+
+      if (
+        previous.close < previousLow.price &&
+        last.close > previousLow.price
+      ) {
         choch = "Possible bullish CHOCH";
-      } else if (previous.close > previousHigh.price && last.close < previousHigh.price) {
+      } else if (
+        previous.close > previousHigh.price &&
+        last.close < previousHigh.price
+      ) {
         choch = "Possible bearish CHOCH";
       }
     }
@@ -146,10 +293,16 @@ document.addEventListener("DOMContentLoaded", () => {
     let totalVolume = 0;
 
     for (const candle of candles) {
-      const typicalPrice = (candle.high + candle.low + candle.close) / 3;
+      const typicalPrice =
+        (candle.high + candle.low + candle.close) / 3;
+
       const key = typicalPrice.toFixed(2);
 
-      buckets.set(key, (buckets.get(key) || 0) + candle.volume);
+      buckets.set(
+        key,
+        (buckets.get(key) || 0) + candle.volume
+      );
+
       totalVolume += candle.volume;
     }
 
@@ -157,29 +310,25 @@ document.addEventListener("DOMContentLoaded", () => {
       (a, b) => Number(a[0]) - Number(b[0])
     );
 
-    if (!rows.length) return { poc: "N/A", vah: "N/A", val: "N/A" };
+    if (!rows.length || totalVolume <= 0) {
+      return { poc: "N/A", vah: "N/A", val: "N/A" };
+    }
 
     const poc = rows.reduce((best, row) =>
       row[1] > best[1] ? row : best
     );
 
-    let accumulated = 0;
-    let lower = Number(rows[0][0]);
-    let upper = Number(rows[rows.length - 1][0]);
-
-    for (const row of [...rows].sort((a, b) => b[1] - a[1])) {
-      accumulated += row[1];
-      if (accumulated >= totalVolume * 0.7) break;
-    }
-
     const selected = [...rows]
       .sort((a, b) => b[1] - a[1])
       .slice(0, Math.max(1, Math.ceil(rows.length * 0.3)));
 
-    if (selected.length) {
-      lower = Math.min(...selected.map((r) => Number(r[0])));
-      upper = Math.max(...selected.map((r) => Number(r[0])));
-    }
+    const lower = Math.min(
+      ...selected.map((row) => Number(row[0]))
+    );
+
+    const upper = Math.max(
+      ...selected.map((row) => Number(row[0]))
+    );
 
     return {
       poc: Number(poc[0]).toFixed(2),
@@ -212,16 +361,20 @@ document.addEventListener("DOMContentLoaded", () => {
         vertLines: { color: "#202938" },
         horzLines: { color: "#202938" }
       },
-      timeScale: { timeVisible: true, secondsVisible: false }
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false
+      }
     });
 
-    const series = priceChart.addCandlestickSeries();
-    series.setData(candles.map(c => ({
-      time: c.time,
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close
+    const priceSeries = priceChart.addCandlestickSeries();
+
+    priceSeries.setData(candles.map((candle) => ({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close
     })));
 
     volumeChart = LightweightCharts.createChart(volumeContainer, {
@@ -235,7 +388,10 @@ document.addEventListener("DOMContentLoaded", () => {
         vertLines: { color: "#202938" },
         horzLines: { color: "#202938" }
       },
-      timeScale: { timeVisible: true, secondsVisible: false }
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false
+      }
     });
 
     const volumeSeries = volumeChart.addHistogramSeries({
@@ -243,10 +399,10 @@ document.addEventListener("DOMContentLoaded", () => {
       priceScaleId: ""
     });
 
-    volumeSeries.setData(candles.map(c => ({
-      time: c.time,
-      value: c.volume,
-      color: c.close >= c.open ? "#16a34a" : "#dc2626"
+    volumeSeries.setData(candles.map((candle) => ({
+      time: candle.time,
+      value: candle.volume,
+      color: candle.close >= candle.open ? "#16a34a" : "#dc2626"
     })));
 
     priceChart.timeScale().fitContent();
@@ -254,28 +410,50 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function runResearch() {
-    const symbol = assetInput?.value || "BTCUSDT";
-    const interval = timeframeSelect?.value || "15m";
+    if (assetClass.value !== "crypto") {
+      setStatus(
+        "Research unavailable: Stocks data provider is not connected."
+      );
+      return;
+    }
+
+    if (marketType.value !== "spot") {
+      setStatus(
+        "Research unavailable: Futures data is not connected. Spot data will not be used as a substitute."
+      );
+      return;
+    }
+
+    const interval = timeframeSelect.value || "15m";
     const limit = Math.min(
       300,
-      Math.max(20, Number(limitSelect?.value || 100))
+      Math.max(20, Number(limitSelect.value || 100))
     );
 
+    if (!selectedProduct) {
+      setStatus("Select an asset from the search suggestions first.");
+      return;
+    }
+
     button.disabled = true;
-    if (status) status.textContent = "Retrieving public Coinbase market data...";
-    if (dashboard) dashboard.style.display = "block";
+    setStatus("Retrieving Coinbase Spot market data...");
+
+    if (dashboard) dashboard.hidden = false;
 
     try {
-      const product = getProduct(symbol);
-      const candles = await fetchCandles(product, interval, limit);
+      const candles = await fetchCandles(
+        selectedProduct,
+        interval,
+        limit
+      );
 
       const structure = calculateStructure(candles);
       const profile = calculateProfile(candles);
       const latest = candles[candles.length - 1];
 
-      setText("marketSymbol", product);
+      setText("marketSymbol", selectedProduct);
       setText("marketPrice", latest.close.toFixed(4));
-      setText("chartTimeframe", interval);
+      setText("chartTimeframe", interval.toUpperCase());
 
       setText("trendResult", structure.trend);
       setText("swingResult", structure.swing);
@@ -290,15 +468,30 @@ document.addEventListener("DOMContentLoaded", () => {
 
       setText(
         "researchReport",
-        `Asset: ${product}\nTimeframe: ${interval}\nCandles analyzed: ${candles.length}\nLatest close: ${latest.close}\n\nStructure: ${structure.trend}\nSwing classification: ${structure.swing}\nBOS observation: ${structure.bos}\nCHOCH observation: ${structure.choch}\n\nApproximate volume profile:\nPOC: ${profile.poc}\nVAH: ${profile.vah}\nVAL: ${profile.val}\n\nEducational research only. These observations do not predict future prices.`
+        `Asset: ${selectedProduct}
+Market: Crypto Spot
+Data Provider: Coinbase
+Timeframe: ${interval}
+Candles analyzed: ${candles.length}
+Latest close: ${latest.close}
+
+Structure: ${structure.trend}
+Swing classification: ${structure.swing}
+BOS observation: ${structure.bos}
+CHOCH observation: ${structure.choch}
+
+Approximate volume profile:
+POC: ${profile.poc}
+VAH: ${profile.vah}
+VAL: ${profile.val}
+
+This is historical market research, not a live trading signal or instruction.`
       );
 
-      if (status) status.textContent = "Research completed successfully.";
+      setStatus("Research completed successfully.");
       setText("systemStatus", "SYSTEM ONLINE");
     } catch (error) {
-      if (status) {
-        status.textContent = `Research unavailable: ${error.message}`;
-      }
+      setStatus(`Research unavailable: ${error.message}`);
       setText("systemStatus", "DATA SOURCE UNAVAILABLE");
       console.error(error);
     } finally {
@@ -306,7 +499,44 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  if (button) button.addEventListener("click", runResearch);
+  assetInput.addEventListener("input", () => {
+    selectedProduct = "";
+    searchAssets();
+  });
+
+  assetClass.addEventListener("change", updateMarketOptions);
+  marketType.addEventListener("change", updateMarketOptions);
+
+  document.addEventListener("click", (event) => {
+    if (
+      suggestions &&
+      !suggestions.contains(event.target) &&
+      event.target !== assetInput
+    ) {
+      hideSuggestions();
+    }
+  });
+
+  button.addEventListener("click", runResearch);
+
+  loadProducts()
+    .then((products) => {
+      const btc = products.find(
+        (product) => product.product_id === "BTC-USD"
+      );
+
+      if (btc) {
+        selectedProduct = btc.product_id;
+        setStatus(
+          `${products.length} Coinbase Spot assets loaded. Search by name or symbol.`
+        );
+      } else {
+        setStatus("Asset list loaded. Search for an available asset.");
+      }
+    })
+    .catch((error) => {
+      setStatus(`Asset list unavailable: ${error.message}`);
+    });
 
   console.log("NEXUS AI Research Engine initialized.");
 });
