@@ -1,14 +1,17 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#090d18">
-  <meta name="description" content="NEXUS AI - Market Intelligence Research Dashboard">
+  <meta name="description" content="NEXUS AI Market Intelligence Research Platform">
   <title>NEXUS AI | Market Intelligence</title>
+
   <link rel="stylesheet" href="style.css">
+
+  <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 </head>
+
 <body>
   <div class="app">
 
@@ -20,54 +23,77 @@
           <p>MARKET INTELLIGENCE</p>
         </div>
       </div>
-      <span class="version">RESEARCH PLATFORM / 1.1</span>
+      <span class="version">RESEARCH PLATFORM / 2.0</span>
     </header>
 
     <main>
+
       <section class="welcome">
         <p class="eyebrow">INTELLIGENCE SYSTEM / 01</p>
         <h2>See Beyond The Market.</h2>
-        <p>A research workspace for understanding market structure, liquidity and volume behavior.</p>
+        <p>Explore market structure, liquidity and volume behavior through multi-timeframe research.</p>
       </section>
 
       <section class="status-panel">
         <div>
           <span class="status-dot"></span>
-          <span>SYSTEM INITIALIZED</span>
+          <span id="systemStatus">SYSTEM INITIALIZED</span>
         </div>
         <span class="version">RESEARCH MODE</span>
       </section>
 
       <section class="workspace">
+
         <div class="section-heading">
           <div>
             <p class="eyebrow">MODULE / 01</p>
-            <h2>Market Structure</h2>
-            <p class="muted">Explore and document market structure concepts.</p>
+            <h2>Market Intelligence</h2>
+            <p class="muted">Enter an asset symbol to retrieve public market data.</p>
           </div>
-          <span class="module-tag">STRUCTURE ENGINE</span>
+          <span class="module-tag">RESEARCH ENGINE</span>
         </div>
 
         <div class="input-panel">
           <h3>RESEARCH SETTINGS</h3>
 
           <div class="form-grid">
+
             <label>
               Asset Symbol
-              <input id="assetSymbol" type="text" placeholder="Example: BTCUSDT">
+              <input
+                id="assetSymbol"
+                type="text"
+                placeholder="Example: BTCUSDT"
+                value="BTCUSDT"
+              >
             </label>
 
             <label>
-              Timeframe
+              Exchange
+              <select id="exchange">
+                <option value="binance">Binance Spot</option>
+              </select>
+            </label>
+
+            <label>
+              Primary Timeframe
               <select id="timeframe">
-                <option value="5m">5 Minutes</option>
                 <option value="15m" selected>15 Minutes</option>
                 <option value="1h">1 Hour</option>
                 <option value="4h">4 Hours</option>
                 <option value="1d">1 Day</option>
-                <option value="1w">1 Week</option>
               </select>
             </label>
+
+            <label>
+              Historical Candles
+              <select id="candleLimit">
+                <option value="100">100 Candles</option>
+                <option value="300" selected>300 Candles</option>
+                <option value="500">500 Candles</option>
+              </select>
+            </label>
+
           </div>
 
           <button id="startResearch" class="primary-btn">
@@ -75,82 +101,129 @@
           </button>
 
           <p id="researchStatus" class="feedback" aria-live="polite">
-            Enter an asset symbol and select a timeframe to begin.
+            Ready to retrieve public market data.
           </p>
         </div>
 
-        <div class="concept-grid">
-          <article class="concept-card">
-            <span>01 / TREND</span>
-            <h3>Market Trend</h3>
-            <p>Study directional movement and structural progression.</p>
-          </article>
+        <section id="marketDashboard" class="dashboard" hidden>
 
-          <article class="concept-card">
-            <span>02 / SWINGS</span>
-            <h3>HH / HL</h3>
-            <p>Higher Highs and Higher Lows in market structure.</p>
-          </article>
+          <div class="market-header">
+            <div>
+              <p class="eyebrow">SELECTED ASSET</p>
+              <h2 id="marketSymbol">BTCUSDT</h2>
+            </div>
 
-          <article class="concept-card">
-            <span>03 / SWINGS</span>
-            <h3>LH / LL</h3>
-            <p>Lower Highs and Lower Lows in market structure.</p>
-          </article>
+            <div class="price-box">
+              <p class="muted">Latest Close</p>
+              <h2 id="marketPrice">--</h2>
+            </div>
+          </div>
 
-          <article class="concept-card">
-            <span>04 / BREAK</span>
-            <h3>BOS</h3>
-            <p>Break of Structure and structural continuation.</p>
-          </article>
+          <div class="chart-panel">
+            <div class="chart-heading">
+              <h3>PRICE STRUCTURE</h3>
+              <span id="chartTimeframe">15M</span>
+            </div>
+            <div id="priceChart"></div>
+          </div>
 
-          <article class="concept-card">
-            <span>05 / CHANGE</span>
-            <h3>CHOCH</h3>
-            <p>Change of Character and possible structural transition.</p>
-          </article>
+          <div class="chart-panel">
+            <div class="chart-heading">
+              <h3>VOLUME</h3>
+              <span>HISTORICAL DATA</span>
+            </div>
+            <div id="volumeChart"></div>
+          </div>
 
-          <article class="concept-card">
-            <span>06 / LEVELS</span>
-            <h3>Swing Points</h3>
-            <p>Study important swing highs and swing lows.</p>
-          </article>
-        </div>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">MODULE / 02</p>
+              <h2>Market Structure</h2>
+            </div>
+          </div>
+
+          <div class="concept-grid">
+
+            <article class="concept-card">
+              <span>01 / TREND</span>
+              <h3 id="trendResult">--</h3>
+              <p>Observed structural direction.</p>
+            </article>
+
+            <article class="concept-card">
+              <span>02 / SWINGS</span>
+              <h3 id="swingResult">--</h3>
+              <p>Detected higher and lower swings.</p>
+            </article>
+
+            <article class="concept-card">
+              <span>03 / STRUCTURE</span>
+              <h3 id="bosResult">--</h3>
+              <p>Recent structural break observation.</p>
+            </article>
+
+            <article class="concept-card">
+              <span>04 / TRANSITION</span>
+              <h3 id="chochResult">--</h3>
+              <p>Potential structural transition.</p>
+            </article>
+
+          </div>
+
+          <div class="chart-panel">
+            <h3>FIXED RANGE VOLUME PROFILE</h3>
+
+            <div class="profile-grid">
+              <div>
+                <span>POC</span>
+                <strong id="pocValue">--</strong>
+              </div>
+
+              <div>
+                <span>VAH</span>
+                <strong id="vahValue">--</strong>
+              </div>
+
+              <div>
+                <span>VAL</span>
+                <strong id="valValue">--</strong>
+              </div>
+            </div>
+
+            <p class="muted">
+              Calculated from the available candle data using an estimated
+              volume-at-price distribution.
+            </p>
+          </div>
+
+          <div class="chart-panel">
+            <h3>MULTI-TIMEFRAME RESEARCH</h3>
+
+            <div id="timeframeResults" class="timeframe-results">
+              <p>Waiting for timeframe analysis.</p>
+            </div>
+          </div>
+
+          <div class="chart-panel">
+            <h3>RESEARCH REPORT</h3>
+            <div id="researchReport">
+              Research report will appear here.
+            </div>
+          </div>
+
+        </section>
 
         <div class="notice">
           <strong>Research Mode</strong>
-          <p>This module is an educational research workspace. It does not provide live trading signals or automated trade execution.</p>
+          <p>
+            NEXUS AI is an educational market research platform.
+            Its observations are based on historical public data and
+            are not trading signals or financial recommendations.
+          </p>
         </div>
+
       </section>
 
-      <section class="section">
-        <h3>INTELLIGENCE MODULES</h3>
-        <div class="modules">
-          <article class="module">
-            <span>01 /</span>
-            <h4>Market Structure</h4>
-            <p>Trend, BOS, CHOCH and price structure.</p>
-          </article>
-
-          <article class="module">
-            <span>02 /</span>
-            <h4>Liquidity Analysis</h4>
-            <p>Liquidity levels and price reactions.</p>
-          </article>
-
-          <article class="module">
-            <span>03 /</span>
-            <h4>Volume Intelligence</h4>
-            <p>Volume Profile and value areas.</p>
-          </article>
-
-          <article class="module">
-            <span>04 /</span>
-            <h4>Multi-Timeframe</h4>
-            <p>Comparative timeframe research.</p>
-          </article>
-        </div>
-      </section>
     </main>
 
     <footer>
