@@ -108,7 +108,6 @@ document.addEventListener("DOMContentLoaded", () => {
     return cleaned;
   }
 
-  // Coinbase uses "id"; Kraken uses our normalized product_id.
   function getProductId(product) {
     return (
       cleanField(product?.product_id) ||
@@ -593,9 +592,9 @@ document.addEventListener("DOMContentLoaded", () => {
       throw new Error("Unsupported data provider.");
     }
 
-    if (data.length < 20) {
+    if (data.length < 50) {
       throw new Error(
-        "Not enough candle history for an educational assessment."
+        "Not enough candle history. At least 50 candles are required."
       );
     }
 
@@ -618,6 +617,29 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     return value;
+  }
+
+  function emaSeries(values, period) {
+    if (values.length < period) return [];
+
+    const multiplier = 2 / (period + 1);
+    const result = [];
+
+    let value =
+      values.slice(0, period).reduce((a, b) => a + b, 0) /
+      period;
+
+    result[period - 1] = value;
+
+    for (let i = period; i < values.length; i++) {
+      value =
+        values[i] * multiplier +
+        value * (1 - multiplier);
+
+      result[i] = value;
+    }
+
+    return result;
   }
 
   function rsi(values, period = 14) {
@@ -648,20 +670,163 @@ document.addEventListener("DOMContentLoaded", () => {
           Math.max(-difference, 0)) / period;
     }
 
-    if (averageLoss === 0) return 100;
+    if (averageLoss === 0) {
+      return averageGain === 0 ? 50 : 100;
+    }
 
     return 100 - 100 / (1 + averageGain / averageLoss);
   }
 
-  function macd(values) {
-    if (values.length < 35) return null;
+  function calculateMACD(values) {
+    if (values.length < 35) {
+      return {
+        line: null,
+        signal: null,
+        histogram: null
+      };
+    }
 
-    const fast = ema(values, 12);
-    const slow = ema(values, 26);
+    const fast = emaSeries(values, 12);
+    const slow = emaSeries(values, 26);
 
-    if (fast === null || slow === null) return null;
+    const macdValues = [];
 
-    return fast - slow;
+    for (let i = 0; i < values.length; i++) {
+      if (
+        Number.isFinite(fast[i]) &&
+        Number.isFinite(slow[i])
+      ) {
+        macdValues.push(fast[i] - slow[i]);
+      }
+    }
+
+    if (macdValues.length < 9) {
+      return {
+        line: null,
+        signal: null,
+        histogram: null
+      };
+    }
+
+    const line = macdValues[macdValues.length - 1];
+    const signal = ema(macdValues, 9);
+
+    return {
+      line,
+      signal,
+      histogram: signal === null ? null : line - signal
+    };
+  }
+
+  function calculateVolumeProfile(data, bucketCount = 24) {
+    if (!data.length) {
+      return {
+        poc: null,
+        vah: null,
+        val: null
+      };
+    }
+
+    const lowest = Math.min(...data.map(c => c.low));
+    const highest = Math.max(...data.map(c => c.high));
+
+    if (!Number.isFinite(lowest) || !Number.isFinite(highest)) {
+      return { poc: null, vah: null, val: null };
+    }
+
+    if (highest === lowest) {
+      return {
+        poc: lowest,
+        vah: highest,
+        val: lowest
+      };
+    }
+
+    const step = (highest - lowest) / bucketCount;
+    const volumes = new Array(bucketCount).fill(0);
+
+    data.forEach(candle => {
+      const range = candle.high - candle.low;
+      const volume = Math.max(0, candle.volume || 0);
+
+      if (range <= 0) {
+        const index = Math.min(
+          bucketCount - 1,
+          Math.max(0, Math.floor((candle.close - lowest) / step))
+        );
+
+        volumes[index] += volume;
+        return;
+      }
+
+      const first = Math.max(
+        0,
+        Math.floor((candle.low - lowest) / step)
+      );
+
+      const last = Math.min(
+        bucketCount - 1,
+        Math.floor((candle.high - lowest) / step)
+      );
+
+      for (let i = first; i <= last; i++) {
+        const bucketLow = lowest + i * step;
+        const bucketHigh = bucketLow + step;
+
+        const overlap = Math.max(
+          0,
+          Math.min(candle.high, bucketHigh) -
+          Math.max(candle.low, bucketLow)
+        );
+
+        volumes[i] += volume * (overlap / range);
+      }
+    });
+
+    const totalVolume = volumes.reduce((sum, value) => sum + value, 0);
+
+    if (totalVolume <= 0) {
+      return { poc: null, vah: null, val: null };
+    }
+
+    let pocIndex = 0;
+
+    for (let i = 1; i < volumes.length; i++) {
+      if (volumes[i] > volumes[pocIndex]) {
+        pocIndex = i;
+      }
+    }
+
+    const targetVolume = totalVolume * 0.70;
+    let includedVolume = volumes[pocIndex];
+    let lowerIndex = pocIndex;
+    let upperIndex = pocIndex;
+
+    while (includedVolume < targetVolume) {
+      const lowerVolume =
+        lowerIndex > 0 ? volumes[lowerIndex - 1] : -1;
+
+      const upperVolume =
+        upperIndex < bucketCount - 1
+          ? volumes[upperIndex + 1]
+          : -1;
+
+      if (lowerVolume < 0 && upperVolume < 0) break;
+
+      if (upperVolume > lowerVolume) {
+        upperIndex++;
+        includedVolume += volumes[upperIndex];
+      } else {
+        lowerIndex--;
+        includedVolume += volumes[lowerIndex];
+      }
+    }
+
+    return {
+      poc: lowest + (pocIndex + 0.5) * step,
+      vah: lowest + (upperIndex + 1) * step,
+      val: lowest + lowerIndex * step
+    };
   }
 
   function analyse(data) {
@@ -671,7 +836,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const e20 = ema(closes, 20);
     const e50 = ema(closes, 50);
     const r = rsi(closes);
-    const m = macd(closes);
+    const macdData = calculateMACD(closes);
 
     const recent = data.slice(-30);
 
@@ -685,6 +850,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const add = (name, observation, direction) => {
       evidence.push({ name, observation, direction });
+
       if (direction > 0) up++;
       else if (direction < 0) down++;
     };
@@ -709,11 +875,23 @@ document.addEventListener("DOMContentLoaded", () => {
       );
     }
 
-    if (m !== null) {
+    if (macdData.line !== null) {
       add(
-        "MACD (12, 26)",
-        m > 0 ? "Above zero" : "Below zero",
-        m > 0 ? 1 : -1
+        "MACD line",
+        macdData.line > 0 ? "Above zero" : "Below zero",
+        macdData.line > 0 ? 1 : -1
+      );
+
+      add(
+        "MACD histogram",
+        macdData.histogram > 0
+          ? "MACD above signal line"
+          : macdData.histogram < 0
+            ? "MACD below signal line"
+            : "MACD equal to signal line",
+        macdData.histogram > 0
+          ? 1
+          : macdData.histogram < 0 ? -1 : 0
       );
     }
 
@@ -774,34 +952,15 @@ document.addEventListener("DOMContentLoaded", () => {
           ? "Bearish evidence tilt"
           : "Mixed / neutral evidence";
 
-    const buckets = new Map();
-
-    data.forEach(candle => {
-      const typical =
-        (candle.high + candle.low + candle.close) / 3;
-
-      const key = typical.toPrecision(7);
-      buckets.set(key, (buckets.get(key) || 0) + candle.volume);
-    });
-
-    const rows = [...buckets.entries()];
-
-    const pocRow = rows.reduce(
-      (best, row) => row[1] > best[1] ? row : best,
-      rows[0]
-    );
-
-    const topRows = [...rows]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, Math.max(1, Math.ceil(rows.length * 0.3)));
-
-    const prices = topRows.map(row => Number(row[0]));
+    const profile = calculateVolumeProfile(data);
 
     return {
       e20,
       e50,
       rsi: r,
-      macd: m,
+      macd: macdData.line,
+      macdSignal: macdData.signal,
+      macdHistogram: macdData.histogram,
       up,
       down,
       score,
@@ -809,9 +968,9 @@ document.addEventListener("DOMContentLoaded", () => {
       evidence,
       high,
       low,
-      poc: pocRow ? Number(pocRow[0]) : null,
-      vah: prices.length ? Math.max(...prices) : null,
-      val: prices.length ? Math.min(...prices) : null,
+      poc: profile.poc,
+      vah: profile.vah,
+      val: profile.val,
       swing:
         last.close > high * 0.999
           ? "Near recent range high"
@@ -911,11 +1070,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const resize = () => {
       if (priceChart && priceContainer.clientWidth) {
-        priceChart.applyOptions({ width: priceContainer.clientWidth });
+        priceChart.applyOptions({
+          width: priceContainer.clientWidth
+        });
       }
 
       if (volumeChart && volumeContainer.clientWidth) {
-        volumeChart.applyOptions({ width: volumeContainer.clientWidth });
+        volumeChart.applyOptions({
+          width: volumeContainer.clientWidth
+        });
       }
     };
 
@@ -961,7 +1124,7 @@ document.addEventListener("DOMContentLoaded", () => {
       "macdState",
       assessment.macd === null
         ? "Insufficient history"
-        : "MACD line relative to zero"
+        : `Signal: ${fmt(assessment.macdSignal)} · Histogram: ${fmt(assessment.macdHistogram)}`
     );
 
     setText(
@@ -974,7 +1137,9 @@ document.addEventListener("DOMContentLoaded", () => {
     setText("evidenceScore", String(assessment.score));
 
     const scoreBar = $("scoreBar");
-    if (scoreBar) scoreBar.style.width = `${assessment.score}%`;
+    if (scoreBar) {
+      scoreBar.style.width = `${assessment.score}%`;
+    }
 
     setText("biasResult", assessment.bias);
 
@@ -982,12 +1147,23 @@ document.addEventListener("DOMContentLoaded", () => {
       "evidenceExplanation",
       `${assessment.up} bullish, ${assessment.down} bearish and ${
         assessment.evidence.length - assessment.up - assessment.down
-      } neutral evidence observations. This alignment score is not a win rate or probability of profit.`
+      } neutral evidence observations. Score = larger directional count divided by total observations. It is not a win rate or probability of profit.`
     );
 
-    setText("pocValue", assessment.poc ? fmt(assessment.poc) : "N/A");
-    setText("vahValue", assessment.vah ? fmt(assessment.vah) : "N/A");
-    setText("valValue", assessment.val ? fmt(assessment.val) : "N/A");
+    setText(
+      "pocValue",
+      assessment.poc !== null ? fmt(assessment.poc) : "N/A"
+    );
+
+    setText(
+      "vahValue",
+      assessment.vah !== null ? fmt(assessment.vah) : "N/A"
+    );
+
+    setText(
+      "valValue",
+      assessment.val !== null ? fmt(assessment.val) : "N/A"
+    );
 
     const list = $("evidenceList");
 
@@ -1022,17 +1198,25 @@ ${assessment.evidence.map(item =>
   `- ${item.name}: ${item.observation}`
 ).join("\n")}
 
+MACD LINE: ${fmt(assessment.macd)}
+MACD SIGNAL: ${fmt(assessment.macdSignal)}
+MACD HISTOGRAM: ${fmt(assessment.macdHistogram)}
+
 EVIDENCE ALIGNMENT: ${assessment.score}/100
 BULLISH OBSERVATIONS: ${assessment.up}
 BEARISH OBSERVATIONS: ${assessment.down}
 
 RECENT RANGE HIGH: ${fmt(assessment.high)}
 RECENT RANGE LOW: ${fmt(assessment.low)}
-APPROXIMATE POC: ${assessment.poc ? fmt(assessment.poc) : "N/A"}
+APPROXIMATE POC: ${fmt(assessment.poc)}
+APPROXIMATE VAH: ${fmt(assessment.vah)}
+APPROXIMATE VAL: ${fmt(assessment.val)}
 
 LIMITATIONS
 This is a descriptive educational assessment based on public spot market data.
-The score measures indicator agreement, not probability of profit.
+The evidence score measures directional agreement, not probability of profit.
+Volume profile is estimated by distributing candle volume across price ranges.
+It is not actual trade-by-price data or order-book data.
 No buy/sell instruction, trade execution, or personalized trade levels are generated.`
     );
   }
@@ -1084,7 +1268,9 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       volumeSeries.update({
         time: next.time,
         value: next.volume,
-        color: "#36dfaa88"
+        color: next.close >= next.open
+          ? "#36dfaa88"
+          : "#ff668a88"
       });
     } else {
       last.high = Math.max(last.high, price);
@@ -1149,17 +1335,32 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
         channels: ["ticker"]
       }));
 
-      status(`Live Coinbase feed connected for ${productId}.`);
-      setText("systemStatus", "LIVE FEED CONNECTED");
+      status(`Coinbase subscription requested for ${productId}.`);
+      setText("systemStatus", "CONNECTING COINBASE");
     };
 
     socket.onmessage = event => {
       if (liveSocket !== socket) return;
 
       let message;
+
       try {
         message = JSON.parse(event.data);
       } catch (_) {
+        return;
+      }
+
+      if (message.type === "subscriptions") {
+        status(`Coinbase live subscription confirmed for ${productId}.`);
+        setText("systemStatus", "LIVE FEED CONNECTED");
+        return;
+      }
+
+      if (message.type === "error") {
+        status(
+          `Coinbase feed error: ${cleanField(message.message) || "Subscription failed."}`
+        );
+        setText("systemStatus", "LIVE FEED ERROR");
         return;
       }
 
@@ -1209,7 +1410,7 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
         subscription: { name: "trade" }
       }));
 
-      status(`Live Kraken feed connecting for ${product.wsname}...`);
+      status(`Kraken subscription requested for ${product.wsname}.`);
       setText("systemStatus", "CONNECTING KRAKEN");
     };
 
@@ -1217,9 +1418,48 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
       if (liveSocket !== socket) return;
 
       let message;
+
       try {
         message = JSON.parse(event.data);
       } catch (_) {
+        return;
+      }
+
+      // Kraken v1 subscription acknowledgement.
+      if (
+        message &&
+        !Array.isArray(message) &&
+        message.event === "subscriptionStatus"
+      ) {
+        if (
+          message.status === "subscribed" &&
+          message.subscription?.name === "trade"
+        ) {
+          status(
+            `Kraken live feed connected for ${message.pair || product.wsname}.`
+          );
+          setText("systemStatus", "LIVE FEED CONNECTED");
+          return;
+        }
+
+        if (message.status === "error") {
+          status(
+            `Kraken subscription error: ${message.errorMessage || "Unknown error."}`
+          );
+          setText("systemStatus", "LIVE FEED ERROR");
+          return;
+        }
+      }
+
+      if (
+        message &&
+        !Array.isArray(message) &&
+        message.event === "error"
+      ) {
+        status(
+          `Kraken feed error: ${message.errorMessage || "Unknown error."}`
+        );
+        setText("systemStatus", "LIVE FEED ERROR");
         return;
       }
 
@@ -1549,6 +1789,6 @@ No buy/sell instruction, trade execution, or personalized trade levels are gener
   window.addEventListener("beforeunload", stopLive);
 
   console.log(
-    "NEXUS AI multi-provider research engine initialized."
+    "NEXUS AI enhanced educational research engine initialized."
   );
 });
