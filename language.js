@@ -1,121 +1,158 @@
+
 "use strict";
 
 (() => {
   const translations = {
-    "RESEARCH MODE PLATFORM": "منصة وضع البحث",
-    "LIVE DATA MULTI-INDICATOR EDUCATIONAL": "بيانات مباشرة · مؤشرات متعددة · تعليمية",
+    "RESEARCH MODE": "وضع البحث",
+    "PLATFORM 4.0": "المنصة 4.0",
+    "INTELLIGENCE SYSTEM / 01": "نظام المعلومات / 01",
+    "See beyond": "انظر إلى ما وراء",
+    "the market.": "السوق.",
+    "LIVE DATA": "بيانات مباشرة",
+    "MULTI-INDICATOR": "متعدد المؤشرات",
+    "EDUCATIONAL": "تعليمي",
+    "SYSTEM INITIALIZED": "تم تهيئة النظام",
     "PUBLIC DATA · READ ONLY": "بيانات عامة · للقراءة فقط",
-    "SYSTEM READY": "النظام جاهز",
-    "A live market research workspace for exploring price action, market structure and indicator alignment.":
-      "مساحة بحث سوقية مباشرة لاستكشاف حركة الأسعار وهيكل السوق وتوافق المؤشرات.",
-    "Market Settings": "إعدادات السوق",
-    "Asset Class": "فئة الأصول",
-    "Market Type": "نوع السوق",
-    "Asset / Symbol": "الأصل / الرمز",
-    "Search asset...": "ابحث عن أصل...",
-    "Exchange": "منصة التداول",
-    "Timeframe": "الإطار الزمني",
-    "Candle Limit": "عدد الشموع",
-    "Start Research": "بدء البحث",
-    "Clear": "مسح",
-    "Market Dashboard": "لوحة السوق",
-    "Indicator Assessment": "تقييم المؤشرات",
-    "Evidence Alignment": "توافق الأدلة",
-    "Volume Profile": "ملف حجم التداول",
-    "Research Report": "تقرير البحث",
-    "Educational Notice": "تنبيه تعليمي",
-    "Price": "السعر",
-    "Trend": "الاتجاه",
-    "Swing Structure": "هيكل الحركة",
-    "RSI": "مؤشر القوة النسبية",
-    "MACD": "مؤشر MACD",
-    "EMA": "المتوسطات المتحركة",
-    "Bullish": "إيجابي",
-    "Bearish": "سلبي",
-    "Neutral": "محايد",
-    "Bullish Evidence": "أدلة إيجابية",
-    "Bearish Evidence": "أدلة سلبية",
-    "Neutral Evidence": "أدلة محايدة",
-    "POC": "نقطة التحكم",
-    "VAH": "الحد الأعلى للقيمة",
-    "VAL": "الحد الأدنى للقيمة",
-    "Loading...": "جارٍ التحميل...",
-    "Loading assets...": "جارٍ تحميل الأصول...",
-    "Connecting...": "جارٍ الاتصال...",
-    "Connected": "متصل",
-    "Disconnected": "غير متصل",
-    "Live": "مباشر",
-    "Ready": "جاهز",
-    "Error": "خطأ",
-    "No data available": "لا توجد بيانات متاحة",
-    "No matching assets found": "لم يتم العثور على أصول مطابقة",
-    "Research completed": "اكتمل البحث",
-    "Start a research session to view market data.": "ابدأ جلسة بحث لعرض بيانات السوق.",
-    "Educational research only. Not financial advice.": "للبحث والتعلم فقط، وليس نصيحة مالية.",
-    "This platform provides educational market data and indicator analysis only. It does not provide financial advice or execute trades.":
-      "توفر هذه المنصة بيانات السوق وتحليل المؤشرات لأغراض تعليمية فقط. ولا تقدم نصائح مالية أو تنفذ عمليات تداول.",
-    "Crypto": "العملات الرقمية",
-    "Spot": "فوري",
+    "MODULE / 01": "الوحدة / 01",
+    "Market Intelligence": "ذكاء السوق",
+    "Search market assets and explore available public data.": "ابحث عن أصول السوق واستكشف البيانات العامة المتاحة.",
+    "RESEARCH ENGINE": "محرك البحث",
+    "RESEARCH SETTINGS": "إعدادات البحث",
+    "Choose asset class, market and timeframe": "اختر فئة الأصول والسوق والإطار الزمني",
+    "ASSET CLASS": "فئة الأصول",
+    "Cryptocurrency": "العملات الرقمية",
     "Stocks": "الأسهم",
+    "MARKET TYPE": "نوع السوق",
+    "Spot Market": "السوق الفوري",
+    "Futures Market": "سوق العقود الآجلة",
+    "ASSET SEARCH": "البحث عن أصل",
+    "Search name or symbol...": "ابحث بالاسم أو الرمز...",
+    "DATA PROVIDER": "مصدر البيانات",
+    "Coinbase Exchange · Connected": "Coinbase · متصل",
+    "Binance · Not Connected": "Binance · غير متصل",
+    "Kraken · Connected": "Kraken · متصل",
+    "OKX · Not Connected": "OKX · غير متصل",
+    "Bybit · Not Connected": "Bybit · غير متصل",
+    "TIMEFRAME": "الإطار الزمني",
     "15 Minutes": "15 دقيقة",
     "1 Hour": "ساعة واحدة",
     "4 Hours": "4 ساعات",
-    "System Ready": "النظام جاهز",
-    "Research Mode": "وضع البحث",
-    "Price Action": "حركة السعر",
-    "Market Structure": "هيكل السوق",
-    "Indicator Alignment": "توافق المؤشرات",
-    "Evidence Score": "درجة توافق الأدلة",
-    "Latest Price": "آخر سعر",
-    "Price Chart": "مخطط السعر",
-    "Volume Chart": "مخطط الحجم",
-    "Report": "التقرير",
-    "Disclaimer": "إخلاء المسؤولية"
+    "HISTORICAL CANDLES": "الشموع التاريخية",
+    "100 Candles": "100 شمعة",
+    "300 Candles": "300 شمعة",
+    "Provider coverage varies by market. Unsupported markets are identified clearly. Spot data is never substituted for futures data.":
+      "يختلف دعم مصادر البيانات حسب السوق. يتم توضيح الأسواق غير المدعومة. لا يتم استبدال بيانات العقود الآجلة ببيانات السوق الفوري.",
+    "START RESEARCH": "بدء البحث",
+    "Loading available public market data...": "جارٍ تحميل بيانات السوق العامة...",
+    "SELECTED ASSET / CRYPTO SPOT": "الأصل المحدد / العملات الرقمية الفورية",
+    "LATEST PRICE": "آخر سعر",
+    "Waiting for data": "بانتظار البيانات",
+    "PRICE ACTION": "حركة السعر",
+    "Market Chart": "مخطط السوق",
+    "MARKET PARTICIPATION": "نشاط السوق",
+    "Volume": "حجم التداول",
+    "LIVE UPDATES WHEN AVAILABLE": "تحديثات مباشرة عند توفرها",
+    "MODULE / 02": "الوحدة / 02",
+    "Intelligence Assessment": "تقييم المؤشرات",
+    "EVIDENCE ENGINE": "محرك الأدلة",
+    "MARKET STRUCTURE": "هيكل السوق",
+    "Swing data pending": "بانتظار بيانات الحركة",
+    "Momentum reading": "قراءة الزخم",
+    "Momentum relationship": "علاقة الزخم",
+    "EMA ALIGNMENT": "توافق المتوسطات",
+    "SIGNAL SYNTHESIS": "تجميع الإشارات",
+    "Evidence Alignment": "توافق الأدلة",
+    "NOT A WIN RATE": "ليس معدل نجاح",
+    "Awaiting market data": "بانتظار بيانات السوق",
+    "VOLUME PROFILE": "ملف حجم التداول",
+    "Price Distribution": "توزيع الأسعار",
+    "ESTIMATED": "تقديري",
+    "Approximate candle-based volume distribution, not exchange order-book data.":
+      "توزيع تقريبي لحجم التداول اعتمادًا على الشموع، وليس بيانات دفتر أوامر المنصة.",
+    "MARKET OBSERVATIONS": "ملاحظات السوق",
+    "Indicator Evidence": "أدلة المؤشرات",
+    "LIVE REASSESSMENT": "إعادة تقييم مباشرة",
+    "Evidence will appear after research starts.": "ستظهر الأدلة بعد بدء البحث.",
+    "RESEARCH LOG": "سجل البحث",
+    "Analysis Report": "تقرير التحليل",
+    "Research report will appear here.": "سيظهر تقرير البحث هنا.",
+    "Educational Research Mode": "وضع البحث التعليمي",
+    "NEXUS AI displays public market data and descriptive indicator analysis. Evidence scores are not probabilities of profit or trading instructions. It does not execute orders or provide personalized trade recommendations. Futures and stock feeds require separate supported data providers.":
+      "تعرض NEXUS AI بيانات السوق العامة وتحليلات وصفية للمؤشرات. درجات الأدلة ليست احتمالات للربح ولا تعليمات تداول. لا تنفذ المنصة أوامر ولا تقدم توصيات تداول شخصية. تحتاج بيانات العقود الآجلة والأسهم إلى مصادر بيانات مدعومة بشكل منفصل.",
+    "INDEPENDENT MARKET RESEARCH PROJECT": "مشروع مستقل لأبحاث السوق",
+    "Bullish": "إيجابي",
+    "Bearish": "سلبي",
+    "Neutral": "محايد",
+    "Connected": "متصل",
+    "Disconnected": "غير متصل",
+    "Connecting...": "جارٍ الاتصال...",
+    "Loading...": "جارٍ التحميل...",
+    "No data available": "لا توجد بيانات متاحة",
+    "No matching assets found": "لم يتم العثور على أصول مطابقة",
+    "Research completed": "اكتمل البحث",
+    "Error": "خطأ",
+    "Ready": "جاهز",
+    "POC": "نقطة التحكم",
+    "VAH": "الحد الأعلى للقيمة",
+    "VAL": "الحد الأدنى للقيمة"
   };
 
-  const originalText = new WeakMap();
+  const originalNodes = new WeakMap();
+  const originalAttributes = new WeakMap();
+
   let currentLanguage = "en";
-  let observer = null;
 
   function translateTextNode(node) {
-    if (!node || !node.nodeValue || !node.nodeValue.trim()) return;
+    if (!node || !node.nodeValue) return;
 
-    if (!originalText.has(node)) {
-      originalText.set(node, node.nodeValue);
+    if (!originalNodes.has(node)) {
+      originalNodes.set(node, node.nodeValue);
     }
 
-    const original = originalText.get(node);
+    const original = originalNodes.get(node);
     const key = original.trim();
 
-    if (currentLanguage === "ar") {
-      if (translations[key]) {
-        node.nodeValue = original.replace(key, translations[key]);
+    if (currentLanguage === "ar" && translations[key]) {
+      const translated = original.replace(key, translations[key]);
+
+      if (node.nodeValue !== translated) {
+        node.nodeValue = translated;
       }
-    } else {
+    } else if (node.nodeValue !== original) {
       node.nodeValue = original;
     }
   }
 
   function translateAttributes(root) {
-    const elements = [root, ...root.querySelectorAll("*")];
+    const elements = [];
+
+    if (root.nodeType === Node.ELEMENT_NODE) {
+      elements.push(root);
+      elements.push(...root.querySelectorAll("*"));
+    }
 
     elements.forEach(element => {
       ["placeholder", "title", "aria-label"].forEach(attribute => {
-        if (!element.hasAttribute || !element.hasAttribute(attribute)) return;
+        if (!element.hasAttribute(attribute)) return;
 
-        const current = element.getAttribute(attribute);
-        const storageKey = "original-" + attribute;
+        let saved = originalAttributes.get(element);
 
-        if (!element.hasAttribute("data-" + storageKey)) {
-          element.setAttribute("data-" + storageKey, current);
+        if (!saved) {
+          saved = {};
+          originalAttributes.set(element, saved);
         }
 
-        const original = element.getAttribute("data-" + storageKey);
+        if (!(attribute in saved)) {
+          saved[attribute] = element.getAttribute(attribute);
+        }
 
-        if (currentLanguage === "ar") {
-          element.setAttribute(attribute, translations[original] || original);
-        } else {
-          element.setAttribute(attribute, original);
+        const original = saved[attribute];
+        const translated = currentLanguage === "ar"
+          ? (translations[original] || original)
+          : original;
+
+        if (element.getAttribute(attribute) !== translated) {
+          element.setAttribute(attribute, translated);
         }
       });
     });
@@ -128,117 +165,12 @@
     );
 
     let node;
+
     while ((node = walker.nextNode())) {
       translateTextNode(node);
     }
 
     translateAttributes(document.body);
-  }
-
-  function addLanguageControl() {
-    const topbar = document.querySelector(".topbar-right");
-    if (!topbar || document.getElementById("languageSelect")) return;
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "language-control";
-
-    const select = document.createElement("select");
-    select.id = "languageSelect";
-    select.className = "language-select";
-    select.setAttribute("aria-label", "Choose language");
-
-    select.innerHTML = `
-      <option value="en">English</option>
-      <option value="ar">العربية</option>
-    `;
-
-    select.value = currentLanguage;
-
-    select.addEventListener("change", () => {
-      setLanguage(select.value);
-    });
-
-    wrapper.appendChild(select);
-    topbar.prepend(wrapper);
-  }
-
-  function addLanguageStyles() {
-    if (document.getElementById("languageStyles")) return;
-
-    const style = document.createElement("style");
-    style.id = "languageStyles";
-
-    style.textContent = `
-      .language-control {
-        display: flex;
-        align-items: center;
-        margin-right: 10px;
-      }
-
-      .language-select {
-        background: #101a2d;
-        color: #e8f2ff;
-        border: 1px solid rgba(115,155,205,.35);
-        border-radius: 8px;
-        padding: 8px 10px;
-        font: 600 13px Inter, sans-serif;
-        outline: none;
-        cursor: pointer;
-        max-width: 120px;
-      }
-
-      .language-select option {
-        background: #101a2d;
-        color: #ffffff;
-      }
-
-      html[dir="rtl"] body {
-        direction: rtl;
-        text-align: right;
-        font-family: Tahoma, Arial, sans-serif;
-      }
-
-      html[dir="rtl"] .topbar,
-      html[dir="rtl"] .topbar-right,
-      html[dir="rtl"] .topbar-left {
-        direction: rtl;
-      }
-
-      html[dir="rtl"] .topbar-right {
-        flex-direction: row-reverse;
-      }
-
-      html[dir="rtl"] input,
-      html[dir="rtl"] select,
-      html[dir="rtl"] textarea {
-        text-align: right;
-      }
-
-      html[dir="rtl"] .language-control {
-        margin-right: 0;
-        margin-left: 10px;
-      }
-
-      html[dir="rtl"] .language-select {
-        font-family: Tahoma, Arial, sans-serif;
-      }
-
-      html[dir="rtl"] .asset-suggestions {
-        text-align: right;
-      }
-
-      html[dir="rtl"] .panel,
-      html[dir="rtl"] .dashboard-card {
-        text-align: right;
-      }
-
-      html[dir="ltr"] body {
-        direction: ltr;
-        text-align: left;
-      }
-    `;
-
-    document.head.appendChild(style);
   }
 
   function setLanguage(language) {
@@ -250,27 +182,46 @@
 
     translatePage();
 
-    const select = document.getElementById("languageSelect");
-    if (select) select.value = currentLanguage;
+    const selector = document.getElementById("languageSelect");
+
+    if (selector && selector.value !== currentLanguage) {
+      selector.value = currentLanguage;
+    }
 
     try {
       localStorage.setItem("nexus-language", currentLanguage);
-    } catch (_) {}
+    } catch (error) {
+      // Language switching still works if storage is unavailable.
+    }
   }
 
-  function start() {
+  function initialize() {
+    const selector = document.getElementById("languageSelect");
+
+    if (!selector) {
+      console.error("NEXUS AI: languageSelect was not found.");
+      return;
+    }
+
+    let savedLanguage = "en";
+
     try {
       const saved = localStorage.getItem("nexus-language");
+
       if (saved === "ar" || saved === "en") {
-        currentLanguage = saved;
+        savedLanguage = saved;
       }
-    } catch (_) {}
+    } catch (error) {
+      // Use English if storage is unavailable.
+    }
 
-    addLanguageStyles();
-    addLanguageControl();
-    setLanguage(currentLanguage);
+    selector.addEventListener("change", event => {
+      setLanguage(event.target.value);
+    });
 
-    observer = new MutationObserver(records => {
+    setLanguage(savedLanguage);
+
+    const observer = new MutationObserver(records => {
       records.forEach(record => {
         record.addedNodes.forEach(node => {
           if (node.nodeType === Node.TEXT_NODE) {
@@ -282,6 +233,7 @@
             );
 
             let textNode;
+
             while ((textNode = walker.nextNode())) {
               translateTextNode(textNode);
             }
@@ -296,11 +248,16 @@
       childList: true,
       subtree: true
     });
+
+    window.NEXUSLanguage = {
+      setLanguage,
+      getLanguage: () => currentLanguage
+    };
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
+    document.addEventListener("DOMContentLoaded", initialize);
   } else {
-    start();
+    initialize();
   }
 })();
