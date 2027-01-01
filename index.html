@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -13,8 +13,76 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="style.css/style.css">
-
   <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+
+  <style>
+    .language-select {
+      background: #101a2d;
+      color: #e8f2ff;
+      border: 1px solid rgba(115,155,205,.35);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: 600 13px Inter, sans-serif;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .language-select option {
+      background: #101a2d;
+      color: #fff;
+    }
+
+    html[dir="rtl"] body {
+      direction: rtl;
+      text-align: right;
+      font-family: Tahoma, Arial, sans-serif;
+    }
+
+    html[dir="rtl"] .topbar {
+      direction: rtl;
+    }
+
+    html[dir="rtl"] .topbar-right {
+      flex-direction: row-reverse;
+    }
+
+    html[dir="rtl"] input,
+    html[dir="rtl"] select,
+    html[dir="rtl"] textarea {
+      text-align: right;
+    }
+
+    html[dir="rtl"] .search-wrap {
+      direction: rtl;
+    }
+
+    html[dir="rtl"] .panel,
+    html[dir="rtl"] .metric-card,
+    html[dir="rtl"] .assessment-card,
+    html[dir="rtl"] .wide-panel,
+    html[dir="rtl"] .notice {
+      text-align: right;
+    }
+
+    html[dir="rtl"] .hero-copy,
+    html[dir="rtl"] .section-head,
+    html[dir="rtl"] .panel-title,
+    html[dir="rtl"] .chart-heading {
+      direction: rtl;
+    }
+
+    html[dir="rtl"] .report {
+      direction: rtl;
+      text-align: right;
+    }
+
+    @media (max-width: 430px) {
+      .language-select {
+        padding: 7px;
+        font-size: 12px;
+      }
+    }
+  </style>
 </head>
 
 <body>
@@ -33,6 +101,10 @@
       </a>
 
       <div class="topbar-right">
+        <select id="languageSelect" class="language-select" aria-label="Choose language">
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+        </select>
         <span class="live-indicator"><i></i> RESEARCH MODE</span>
         <span class="version">PLATFORM 4.0</span>
       </div>
@@ -92,7 +164,6 @@
         </div>
 
         <div class="control-grid">
-
           <label>
             ASSET CLASS
             <select id="assetClass">
@@ -152,7 +223,6 @@
               <option value="300" selected>300 Candles</option>
             </select>
           </label>
-
         </div>
 
         <div class="provider-note">
@@ -221,7 +291,6 @@
         </div>
 
         <div class="metrics-grid">
-
           <article class="metric-card panel">
             <span class="metric-label">MARKET STRUCTURE</span>
             <strong id="trendResult">—</strong>
@@ -245,11 +314,9 @@
             <strong id="emaResult">—</strong>
             <small>EMA 20 / 50</small>
           </article>
-
         </div>
 
         <div class="assessment-grid">
-
           <article class="panel assessment-card">
             <div class="chart-heading">
               <div>
@@ -296,7 +363,6 @@
               order-book data.
             </p>
           </article>
-
         </div>
 
         <article class="panel wide-panel">
@@ -350,6 +416,7 @@
 
   </div>
 
+  <script src="language.js"></script>
   <script src="app.js/app.js"></script>
 </body>
 </html>
