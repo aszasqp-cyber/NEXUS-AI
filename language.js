@@ -143,6 +143,7 @@
     "Kraken returned no candle data.": "لم تُرجع Kraken بيانات الشموع.",
     "Not enough candle history. At least 50 candles are required.": "البيانات التاريخية غير كافية. يلزم توفر 50 شمعة على الأقل.",
     "Chart containers are missing.": "حاويات المخططات غير موجودة.",
+
     "LIVE DATA STREAM": "تدفق بيانات مباشر",
     "LIVE FEED CONNECTED": "تم الاتصال بالتدفق المباشر",
     "LIVE FEED ERROR": "خطأ في التدفق المباشر",
@@ -175,12 +176,18 @@
     "APPROXIMATE VAL:": "الحد الأدنى التقريبي للقيمة:",
     "LIMITATIONS": "القيود",
     "CRYPTO SPOT": "السوق الفوري للعملات الرقمية",
+    "COINBASE EXCHANGE": "منصة Coinbase",
+    "KRAKEN": "منصة Kraken",
+    "Candle volume": "حجم الشموع",
+    "Recent price structure": "هيكل السعر الأخير",
+    "EMA 20 / 50": "المتوسطان الأسيان 20 / 50",
+    "MACD line": "خط MACD",
+    "MACD histogram": "مدرج MACD",
     "This is a descriptive educational assessment based on public spot market data.": "هذا تقييم تعليمي وصفي يستند إلى بيانات السوق الفوري العامة.",
     "The evidence score measures directional agreement, not probability of profit.": "تقيس درجة الأدلة مدى توافق الاتجاهات، ولا تمثل احتمال تحقيق ربح.",
     "Volume profile is estimated by distributing candle volume across price ranges.": "يتم تقدير ملف حجم التداول بتوزيع حجم الشموع على نطاقات الأسعار.",
     "It is not actual trade-by-price data or order-book data.": "هذه ليست بيانات فعلية للتداول حسب السعر أو بيانات دفتر الأوامر.",
     "No buy/sell instruction, trade execution, or personalized trade levels are generated.": "لا يتم إنشاء تعليمات شراء أو بيع أو تنفيذ صفقات أو مستويات تداول شخصية.",
-
     "The score summarizes agreement among available educational indicators. It is not a probability of profit.": "تلخص الدرجة مدى توافق المؤشرات التعليمية المتاحة. وهي ليست احتمالاً لتحقيق الربح.",
     "NEXUS AI displays public market data and descriptive indicator analysis. Evidence scores are not probabilities of profit or trading instructions. It does not execute orders or provide personalized trade recommendations. Futures and stock feeds require separate supported data providers.": "تعرض NEXUS AI بيانات السوق العامة وتحليلات وصفية للمؤشرات. درجات الأدلة ليست احتمالات للربح ولا تعليمات تداول. لا تنفذ المنصة أوامر ولا تقدم توصيات تداول شخصية. تحتاج بيانات العقود الآجلة والأسهم إلى مصادر بيانات مدعومة بشكل منفصل."
   };
@@ -229,7 +236,60 @@
     ["Historical data remains available.", "البيانات التاريخية ما زالت متاحة."],
     ["Stocks provider is not connected.", "مصدر بيانات الأسهم غير متصل."],
     ["No substitute data will be shown.", "لن يتم عرض بيانات بديلة."],
-    ["Spot data will not be substituted.", "لن يتم استبدالها ببيانات السوق الفوري."]
+    ["Spot data will not be substituted.", "لن يتم استبدالها ببيانات السوق الفوري."],
+
+    ["MARKET EVIDENCE", "أدلة السوق"],
+    ["EVIDENCE ALIGNMENT", "توافق الأدلة"],
+    ["BULLISH OBSERVATIONS", "الملاحظات الإيجابية"],
+    ["BEARISH OBSERVATIONS", "الملاحظات السلبية"],
+    ["RECENT RANGE HIGH", "أعلى النطاق الأخير"],
+    ["RECENT RANGE LOW", "أدنى النطاق الأخير"],
+    ["APPROXIMATE POC", "نقطة التحكم التقريبية"],
+    ["APPROXIMATE VAH", "الحد الأعلى التقريبي للقيمة"],
+    ["APPROXIMATE VAL", "الحد الأدنى التقريبي للقيمة"],
+    ["LIMITATIONS", "القيود"],
+    ["ASSET", "الأصل"],
+    ["MARKET", "السوق"],
+    ["DATA PROVIDER", "مصدر البيانات"],
+    ["TIMEFRAME", "الإطار الزمني"],
+    ["HISTORICAL CANDLES", "الشموع التاريخية"],
+    ["MACD LINE", "خط MACD"],
+    ["MACD SIGNAL", "خط إشارة MACD"],
+    ["MACD HISTOGRAM", "مدرج MACD"],
+    ["CRYPTO SPOT", "السوق الفوري للعملات الرقمية"],
+    ["COINBASE EXCHANGE", "منصة Coinbase"],
+    ["KRAKEN", "منصة Kraken"],
+    ["Candle volume", "حجم الشموع"],
+    ["Recent price structure", "هيكل السعر الأخير"],
+    ["EMA 20 / 50", "المتوسطان الأسيان 20 / 50"],
+    ["MACD line", "خط MACD"],
+    ["MACD histogram", "مدرج MACD"],
+    ["Bearish alignment", "توافق سلبي"],
+    ["Bullish alignment", "توافق إيجابي"],
+    ["Positive momentum", "زخم إيجابي"],
+    ["Negative momentum", "زخم سلبي"],
+    ["Neutral momentum", "زخم محايد"],
+    ["Below zero", "تحت الصفر"],
+    ["Above zero", "فوق الصفر"],
+    ["MACD below signal line", "MACD أسفل خط الإشارة"],
+    ["MACD above signal line", "MACD أعلى خط الإشارة"],
+    ["MACD equal to signal line", "MACD يساوي خط الإشارة"],
+    ["No strong volume expansion", "لا يوجد توسع قوي في حجم التداول"],
+    ["Inside recent range", "داخل النطاق الأخير"],
+    ["Close above recent range", "الإغلاق أعلى النطاق الأخير"],
+    ["Close below recent range", "الإغلاق أسفل النطاق الأخير"],
+    ["Near recent range high", "بالقرب من أعلى النطاق الأخير"],
+    ["Near recent range low", "بالقرب من أدنى النطاق الأخير"],
+    ["Within recent range", "ضمن النطاق الأخير"],
+    ["High momentum reading", "قراءة زخم مرتفعة"],
+    ["Low momentum reading", "قراءة زخم منخفضة"],
+    ["Mid-range momentum", "زخم متوسط"],
+    ["Insufficient history", "بيانات تاريخية غير كافية"],
+    ["This is a descriptive educational assessment based on public spot market data.", "هذا تقييم تعليمي وصفي يستند إلى بيانات السوق الفوري العامة."],
+    ["The evidence score measures directional agreement, not probability of profit.", "تقيس درجة الأدلة مدى توافق الاتجاهات، ولا تمثل احتمال تحقيق ربح."],
+    ["Volume profile is estimated by distributing candle volume across price ranges.", "يتم تقدير ملف حجم التداول بتوزيع حجم الشموع على نطاقات الأسعار."],
+    ["It is not actual trade-by-price data or order-book data.", "هذه ليست بيانات فعلية للتداول حسب السعر أو بيانات دفتر الأوامر."],
+    ["No buy/sell instruction, trade execution, or personalized trade levels are generated.", "لا يتم إنشاء تعليمات شراء أو بيع أو تنفيذ صفقات أو مستويات تداول شخصية."]
   ];
 
   const originalNodes = new WeakMap();
@@ -340,8 +400,10 @@
       return;
     }
 
-    if (root.nodeType !== Node.ELEMENT_NODE &&
-        root.nodeType !== Node.DOCUMENT_NODE) {
+    if (
+      root.nodeType !== Node.ELEMENT_NODE &&
+      root.nodeType !== Node.DOCUMENT_NODE
+    ) {
       return;
     }
 
@@ -383,9 +445,7 @@
 
     try {
       localStorage.setItem("nexus-language", currentLanguage);
-    } catch (_) {
-      // Language switching remains available without storage.
-    }
+    } catch (_) {}
   }
 
   function watchDynamicContent() {
@@ -427,9 +487,7 @@
       if (saved === "ar" || saved === "en") {
         savedLanguage = saved;
       }
-    } catch (_) {
-      // Default to English.
-    }
+    } catch (_) {}
 
     selector.addEventListener("change", event => {
       setLanguage(event.target.value);
